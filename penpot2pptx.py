@@ -309,7 +309,63 @@ def convert_penpot_to_pptx(input_path, output_path):
 
         # Font embedding on Windows
         if os.name == "nt":
-            embed_fonts_win32(output_path)
+            registered = []
+            fonts_dir = os.path.join(os.path.dirname(__file__) or '.', 'fonts')
+            if os.path.isdir(fonts_dir) and any(
+                f.lower().endswith(('.ttf', '.otf')) for f in os.listdir(fonts_dir)
+            ):
+                print("  Registering custom fonts from fonts/ directory...")
+                registered = register_fonts_from_dir(fonts_dir)
+            try:
+                embed_fonts_win32(output_path)
+            finally:
+                if registered:
+                    unregister_fonts(registered)
+
+
+# ---------------------------------------------------------------------------
+# Font registration helpers (Windows API, temporary before COM embedding)
+# ---------------------------------------------------------------------------
+
+def register_fonts_from_dir(fonts_dir):
+    """Temporarily register all .ttf/.otf fonts from a directory for the
+    current process via Windows AddFontResourceEx (FR_PRIVATE).
+    Returns list of absolute paths registered (for cleanup)."""
+    import ctypes
+    from ctypes import wintypes
+
+    if not os.path.isdir(fonts_dir):
+        return []
+
+    FR_PRIVATE = 0x10  # Font available only to this process
+    AddFontResourceEx = ctypes.windll.gdi32.AddFontResourceExW
+    AddFontResourceEx.restype = wintypes.BOOL
+
+    registered = []
+    for fname in sorted(os.listdir(fonts_dir)):
+        if fname.lower().endswith(('.ttf', '.otf')):
+            path = os.path.abspath(os.path.join(fonts_dir, fname))
+            # Try FR_PRIVATE first, fall back to FR_NOT_ENUM (0x20), then 0
+            for flags in (FR_PRIVATE, 0x20, 0):
+                if AddFontResourceEx(path, flags, 0):
+                    registered.append(path)
+                    print(f"  Registered font: {fname}")
+                    break
+            else:
+                print(f"  Warning: could not register font: {fname}")
+    return registered
+
+
+def unregister_fonts(font_paths):
+    """Remove temporarily registered fonts via RemoveFontResourceEx."""
+    import ctypes
+    RemoveFontResourceEx = ctypes.windll.gdi32.RemoveFontResourceExW
+
+    for path in font_paths:
+        try:
+            RemoveFontResourceEx(path, 0x10, 0)
+        except Exception:
+            pass
 
 
 def embed_fonts_win32(pptx_path):

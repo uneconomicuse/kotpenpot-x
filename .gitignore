@@ -1,5 +1,22 @@
-node_modules/
-dist/
-.hermes/
+# Font files — user manages these manually
+fonts/
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environment
+venv/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Output
 *.pptx
-*.penpot
