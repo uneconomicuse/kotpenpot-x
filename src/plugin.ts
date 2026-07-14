@@ -1,5 +1,7 @@
 /// <reference types="@penpot/plugin-types" />
 
+type FullBoard = import('@penpot/plugin-types').Board;
+
 interface FrameInfo {
   id: string;
   name: string;
@@ -8,16 +10,23 @@ interface FrameInfo {
 
 penpot.ui.open('Penpot → PPTX', `?theme=${penpot.theme}`, { width: 320, height: 480 });
 
+function isBoard(s: import('@penpot/plugin-types').Shape): s is FullBoard {
+  return s.type === 'board';
+}
+
 function getFrames(): FrameInfo[] {
   const page = penpot.currentPage;
   if (!page) return [];
 
+  // ponytail: page.findShapes — official Penpot API for querying shapes
   const boards = page.findShapes({ type: 'board' });
-  return boards.map((board) => ({
-    id: board.id,
-    name: board.name,
-    childCount: 0, // ponytail: findShapes returns Shape union; childCount is UI-only info
-  }));
+  return boards
+    .filter(isBoard)
+    .map((board) => ({
+      id: board.id,
+      name: board.name,
+      childCount: board.children?.length || 0,
+    }));
 }
 
 function sendFramesToUI(): void {
