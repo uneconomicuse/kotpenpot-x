@@ -117,7 +117,7 @@ def add_textbox_shape(slide, shape, left_in, top_in, width_in, height_in):
                 pass
 
 
-def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf):
+def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf, file_id):
     """Add a rect / ellipse / path shape (image fill, color fill, or stroke-only)."""
     fills = shape.get("fills", [])
     strokes = shape.get("strokes", [])
@@ -131,7 +131,7 @@ def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf):
     fill_image = fill.get("fillImage")
     if fill_image:
         media_id = fill_image.get("id")
-        img_bytes = resolve_image_bytes(media_id, zf)
+        img_bytes = resolve_image_bytes(media_id, zf, file_id)
         if img_bytes:
             slide.shapes.add_picture(
                 io.BytesIO(img_bytes),
@@ -170,14 +170,14 @@ def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf):
         sp.line.fill.background()
 
 
-def add_image_shape(slide, shape, left_in, top_in, width_in, height_in, zf):
+def add_image_shape(slide, shape, left_in, top_in, width_in, height_in, zf, file_id):
     """Add an image shape (fillImage-based)."""
     fills = shape.get("fills", [])
     if fills:
         fi = fills[0].get("fillImage")
         if fi:
             media_id = fi.get("id")
-            img_bytes = resolve_image_bytes(media_id, zf)
+            img_bytes = resolve_image_bytes(media_id, zf, file_id)
             if img_bytes:
                 slide.shapes.add_picture(
                     io.BytesIO(img_bytes),
@@ -187,22 +187,25 @@ def add_image_shape(slide, shape, left_in, top_in, width_in, height_in, zf):
 
 
 @lru_cache(maxsize=None)
-def resolve_image_bytes(media_id, zf):
-    """Resolve a media ID to image bytes from objects/{id}.{png,jpg}.
+def resolve_image_bytes(media_id, zf, file_id):
+    """Resolve a media ID to image bytes from objects/{mediaId}.png.
 
     Penpot media mapping:
-      fills[i].fillImage.id  →  media/{mediaId}.json  →  {mediaId, ...}
+      fills[i].fillImage.id  →  files/{fileId}/media/{mediaId}.json  →  {mediaId, ...}
       The media.json's mediaId is the actual object file name.
       Falls back to trying media_id directly as object id.
     """
     if not media_id:
         return None
 
-    # Try media mapping file
-    media_files = [n for n in zf.namelist() if f"/media/{media_id}.json" in n]
-    if media_files:
-        media_info = json.loads(zf.read(media_files[0]))
-        obj_id = media_info.get("mediaId", media_id)
+    # Try exact media mapping file path (fast, no scan)
+    if file_id:
+        media_path = f"files/{file_id}/media/{media_id}.json"
+        try:
+            media_info = json.loads(zf.read(media_path))
+            obj_id = media_info.get("mediaId", media_id)
+        except (KeyError, json.JSONDecodeError):
+            obj_id = media_id
     else:
         obj_id = media_id
 
@@ -299,10 +302,39 @@ def convert_penpot_to_pptx(input_path, output_path):
             _draw_background(slide, frame)
 
             # Children shapes
-            _process_shapes(slide, frame, all_shapes, zf)
+            _process_shapes(slide, frame, all_shapes, zf, file_id)
 
         prs.save(output_path)
         print(f"\nSaved: {output_path} ({len(slides)} slide(s))")
+
+        # Font embedding on Windows
+        if os.name == "nt":
+            embed_fonts_win32(output_path)
+
+
+def embed_fonts_win32(pptx_path):
+    """Open PPTX in PowerPoint via COM and embed fonts (Windows only)."""
+    try:
+        import win32com.client
+    except ImportError:
+        print("  Font embedding skipped: install pywin32 (`pip install pywin32`)")
+        return
+
+    abs_path = os.path.abspath(pptx_path)
+    try:
+        powerpoint = win32com.client.Dispatch("PowerPoint.Application")
+        presentation = powerpoint.Presentations.Open(abs_path)
+        # ppSaveAsDefault = 1, EmbedTrueTypeFonts = True
+        presentation.SaveAs(abs_path, 1, True)
+        presentation.Close()
+        print(f"  Fonts embedded in: {os.path.basename(pptx_path)}")
+    except Exception as e:
+        print(f"  Font embedding failed: {e}")
+    finally:
+        try:
+            powerpoint.Quit()
+        except Exception:
+            pass
 
 
 def _draw_background(slide, frame):
@@ -324,7 +356,7 @@ def _draw_background(slide, frame):
             sp.line.fill.background()
 
 
-def _process_shapes(slide, parent_frame, all_shapes, zf):
+def _process_shapes(slide, parent_frame, all_shapes, zf, file_id):
     """Recursively add child shapes to the slide, positioned relative to parent."""
     parent_x = parent_frame.get("x", 0)
     parent_y = parent_frame.get("y", 0)
@@ -337,7 +369,7 @@ def _process_shapes(slide, parent_frame, all_shapes, zf):
         # Component instance or hidden → skip as shape but recurse its children
         if shape.get("componentRoot") or shape.get("hideInViewer"):
             if shape.get("shapes"):
-                _process_shapes(slide, shape, all_shapes, zf)
+                _process_shapes(slide, shape, all_shapes, zf, file_id)
             continue
 
         left = px_to_inches(shape.get("x", 0) - parent_x)
@@ -350,12 +382,12 @@ def _process_shapes(slide, parent_frame, all_shapes, zf):
         if t == "text":
             add_textbox_shape(slide, shape, left, top, width, height)
         elif t in ("rect", "ellipse", "path"):
-            add_graphic_shape(slide, shape, left, top, width, height, zf)
+            add_graphic_shape(slide, shape, left, top, width, height, zf, file_id)
         elif t == "image":
-            add_image_shape(slide, shape, left, top, width, height, zf)
+            add_image_shape(slide, shape, left, top, width, height, zf, file_id)
         elif t in ("group", "frame"):
             # Groups and nested frames: use them as coordinate origin for children
-            _process_shapes(slide, shape, all_shapes, zf)
+            _process_shapes(slide, shape, all_shapes, zf, file_id)
 
 
 # ---------------------------------------------------------------------------
