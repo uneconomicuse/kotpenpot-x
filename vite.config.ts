@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import livePreview from 'vite-live-preview';
 
+// UI build — index.html entry, IIFE output (classic script, no ESM)
 export default defineConfig({
   plugins: [
     livePreview(),
@@ -23,11 +24,9 @@ export default defineConfig({
   ],
   build: {
     rollupOptions: {
-      input: {
-        plugin: 'src/plugin.ts',
-        index: './index.html',
-      },
+      input: { index: './index.html' },
       output: {
+        format: 'iife',
         entryFileNames: '[name].js',
       },
     },

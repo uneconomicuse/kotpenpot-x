@@ -1,4 +1,6 @@
 /// <reference types="@penpot/plugin-types" />
+// ponytail: static import — Penpot SES sandbox rejects dynamic import()
+import { buildPptx } from './pptx-builder';
 
 type FullBoard = import('@penpot/plugin-types').Board;
 
@@ -18,7 +20,6 @@ function getFrames(): FrameInfo[] {
   const page = penpot.currentPage;
   if (!page) return [];
 
-  // ponytail: page.findShapes — official Penpot API for querying shapes
   const boards = page.findShapes({ type: 'board' });
   return boards
     .filter(isBoard)
@@ -34,20 +35,16 @@ function sendFramesToUI(): void {
   penpot.ui.sendMessage({ type: 'frames-list', frames });
 }
 
-// Initial load
 sendFramesToUI();
 
-// Refresh on page change
 penpot.on('pagechange', () => {
   sendFramesToUI();
 });
 
-// Listen for UI messages
 penpot.ui.onMessage<{ type: string; frameIds?: string[] }>((msg) => {
   if (msg.type === 'refresh-frames') {
     sendFramesToUI();
   }
-
   if (msg.type === 'export-pptx' && msg.frameIds) {
     handleExport(msg.frameIds);
   }
@@ -57,11 +54,8 @@ async function handleExport(frameIds: string[]): Promise<void> {
   penpot.ui.sendMessage({ type: 'export-status', message: 'Preparing export...' });
 
   try {
-    // Dynamic import — pptxgenjs is heavy, only load when needed
-    const { buildPptx } = await import('./pptx-builder');
     const pptxBlob = await buildPptx(frameIds);
 
-    // Download via anchor
     const url = URL.createObjectURL(pptxBlob);
     const a = document.createElement('a');
     a.href = url;
