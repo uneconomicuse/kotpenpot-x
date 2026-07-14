@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import livePreview from 'vite-live-preview';
 
-// UI build — index.html entry, IIFE output (classic script, no ESM)
+// UI build — index.html entry, ESM output. Runs in Penpot iframe (regular browser context).
 export default defineConfig({
   plugins: [
     livePreview(),
@@ -26,7 +26,6 @@ export default defineConfig({
     rollupOptions: {
       input: { index: './index.html' },
       output: {
-        format: 'iife',
         entryFileNames: '[name].js',
       },
     },
