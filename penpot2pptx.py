@@ -360,6 +360,12 @@ def _process_shapes(slide, parent_frame, all_shapes, zf, file_id):
     """Recursively add child shapes to the slide, positioned relative to parent."""
     parent_x = parent_frame.get("x", 0)
     parent_y = parent_frame.get("y", 0)
+    parent_w = parent_frame.get("width", 1920)
+    parent_h = parent_frame.get("height", 1080)
+
+    # Scale factor: map frame pixels → slide inches
+    scale_x = SLIDE_W / parent_w
+    scale_y = SLIDE_H / parent_h
 
     for sid in parent_frame.get("shapes", []):
         shape = all_shapes.get(sid)
@@ -372,10 +378,11 @@ def _process_shapes(slide, parent_frame, all_shapes, zf, file_id):
                 _process_shapes(slide, shape, all_shapes, zf, file_id)
             continue
 
-        left = px_to_inches(shape.get("x", 0) - parent_x)
-        top = px_to_inches(shape.get("y", 0) - parent_y)
-        width = px_to_inches(shape.get("width", 0))
-        height = px_to_inches(shape.get("height", 0))
+        # Relative position within parent frame, scaled to slide inches
+        left = (shape.get("x", 0) - parent_x) * scale_x
+        top = (shape.get("y", 0) - parent_y) * scale_y
+        width = shape.get("width", 0) * scale_x
+        height = shape.get("height", 0) * scale_y
 
         t = shape.get("type")
 
