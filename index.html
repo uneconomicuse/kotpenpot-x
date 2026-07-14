@@ -6,7 +6,20 @@
   <title>Penpot → PPTX</title>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app">
+    <header class="header">
+      <h1>Export to PPTX</h1>
+      <p class="subtitle">Select frames to export as slides</p>
+    </header>
+    <div id="frame-list" class="frame-list">
+      <p class="empty-state">Select frames in Penpot and click refresh</p>
+    </div>
+    <footer class="footer">
+      <button id="refresh-btn" class="btn-secondary">Refresh</button>
+      <button id="export-btn" class="btn-primary" disabled>Export to PPTX</button>
+    </footer>
+    <p id="status" class="status"></p>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
