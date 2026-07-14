@@ -1,3 +1,13 @@
+# Node / Vite
+node_modules/
+dist/
+
+# Penpot files (large binary archives)
+*.penpot
+
+# Hermes plans
+.hermes/
+
 # Font files — user manages these manually
 fonts/
 
