@@ -329,18 +329,25 @@ def embed_fonts_direct(pptx_path, fonts_dir):
     if not font_files:
         return
 
-    import tempfile
+    import tempfile, uuid
 
-    # Build font entries: (archive_path, mime_type, data, original_name)
+    # Build font entries: (archive_path, mime_type, data, original_name, guid)
     font_entries = []
     for i, fname in enumerate(sorted(font_files), 1):
         ext = 'odttf' if fname.lower().endswith('.otf') else 'ttf'
         entry_path = f'ppt/fonts/font{i}.{ext}'
         src = os.path.join(fonts_dir, fname)
         with open(src, 'rb') as f:
-            data = f.read()
+            raw = bytearray(f.read())
+
+        # OOXML font obfuscation: first 32 bytes clear, rest XOR'd with GUID
+        font_guid = uuid.uuid4()
+        guid_bytes = font_guid.bytes_le  # 16 bytes, little-endian
+        for j in range(32, len(raw)):
+            raw[j] ^= guid_bytes[(j - 32) % 16]
+
         mime = 'application/vnd.openxmlformats-officedocument.obfuscatedFont'
-        font_entries.append((entry_path, mime, data, fname))
+        font_entries.append((entry_path, mime, bytes(raw), fname, font_guid))
         print(f"  Font to embed: {fname} -> {entry_path}")
 
     # Read original PPTX, write new one with fonts added
@@ -356,7 +363,7 @@ def embed_fonts_direct(pptx_path, fonts_dir):
                 if item.filename == '[Content_Types].xml':
                     ct_xml = data.decode('utf-8')
                     insertion = ''
-                    for ep, mime, _, _ in font_entries:
+                    for ep, mime, _, _, _ in font_entries:
                         insertion += f'<Override PartName="/{ep}" ContentType="{mime}"/>\n'
                     # Add Default extension for font formats
                     if '.odttf' not in ct_xml:
@@ -370,12 +377,13 @@ def embed_fonts_direct(pptx_path, fonts_dir):
                 if item.filename == 'ppt/_rels/presentation.xml.rels':
                     rels_xml = data.decode('utf-8')
                     rels_insertion = ''
-                    for idx, (ep, _, _, _) in enumerate(font_entries, 1):
-                        fname_only = ep.split('/')[-1]  # font1.odttf
+                    for idx, (ep, _, _, _, guid) in enumerate(font_entries, 1):
+                        fname_only = ep.split('/')[-1]
                         rels_insertion += (
                             f'<Relationship Id="rIdFont{idx}" '
                             f'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" '
-                            f'Target="fonts/{fname_only}"/>\n'
+                            f'Target="fonts/{fname_only}" '
+                            f'TargetMode="Internal"/>\n'
                         )
                     rels_xml = rels_xml.replace('</Relationships>', f'{rels_insertion}</Relationships>')
                     data = rels_xml.encode('utf-8')
@@ -383,7 +391,7 @@ def embed_fonts_direct(pptx_path, fonts_dir):
                 zout.writestr(item, data)
 
             # Add font files
-            for ep, _, fdata, _ in font_entries:
+            for ep, _, fdata, _, _ in font_entries:
                 zout.writestr(ep, fdata)
 
     os.replace(tmp_path, pptx_path)
