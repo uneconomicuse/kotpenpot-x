@@ -56,16 +56,20 @@ async function handleExport(frameIds: string[]): Promise<void> {
   try {
     const pptxBlob = await buildPptx(frameIds);
 
-    const url = URL.createObjectURL(pptxBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${penpot.currentFile?.name || 'export'}.pptx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    penpot.ui.sendMessage({ type: 'export-status', message: 'Export complete!' });
+    const reader = new FileReader();
+    reader.onload = () => {
+      const base64 = (reader.result as string).split(',')[1]; // remove "data:..." prefix
+      penpot.ui.sendMessage({
+        type: 'pptx-ready',
+        data: base64,
+        filename: `${penpot.currentFile?.name || 'export'}.pptx`,
+      });
+      penpot.ui.sendMessage({ type: 'export-status', message: 'Export complete!' });
+    };
+    reader.onerror = () => {
+      penpot.ui.sendMessage({ type: 'export-status', message: 'Error reading file' });
+    };
+    reader.readAsDataURL(pptxBlob);
   } catch (err) {
     penpot.ui.sendMessage({
       type: 'export-status',

@@ -18,6 +18,21 @@ window.addEventListener('message', (event) => {
     const status = document.getElementById('status')!;
     status.textContent = event.data.message;
   }
+  if (event.data?.type === 'pptx-ready') {
+    const { data, filename } = event.data;
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
 });
 
 function renderFrameList(): void {
