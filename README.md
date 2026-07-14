@@ -1,66 +1,115 @@
-# Penpot → PPTX Export Plugin
+# Penpot → PPTX Converter
 
-Экспорт выделенных фреймов (boards) из Penpot в PowerPoint (.pptx)
-с сохранением шрифтов, стилей, цветов и изображений.
+Локальный конвертер `.penpot` → `.pptx` с сохранением шрифтов, изображений, позиционирования и стилей.
+
+Работает полностью локально — не требует Penpot, браузера или плагина.
+
+> ⚠️ **Плагин (`src/plugin.ts`, `src/main.ts`) больше не используется** — Penpot SES-песочница слишком сильно ограничивает API (нет FileReader, Blob, DOM, динамических импортов). Вся логика перенесена в локальный Python-скрипт `penpot2pptx.py`.
 
 ## Возможности
 
-- **Фреймы → Слайды** — каждый Board в Penpot становится отдельным слайдом
-- **Тексты с сохранением шрифтов** — fontFamily, fontSize, fontWeight, fontStyle, цвет
-- **Графика как изображения** — SVG-экспорт через Penpot API с встроенными @font-face
-- **Выбор слайдов** — UI с чекбоксами, можно выбрать не все фреймы
-- **Скачивание .pptx** — файл генерируется прямо в браузере (не нужен сервер)
+- **Фреймы → Слайды** — каждый Board/Frame в Penpot становится отдельным слайдом
+- **Шрифты** — автоматическое встраивание `.ttf`/`.otf` из папки `fonts/` в PPTX (OOXML-обфускация)
+- **Изображения** — картинки из `.penpot` архива вставляются напрямую
+- **Тексты** — fontFamily, fontSize, fontWeight, fontStyle, цвет, выравнивание
+- **Позиционирование** — координаты масштабируются относительно размеров фрейма
+- **Цветные блоки** — прямоугольники с заливкой и обводкой
 
-## Установка
+## Требования
 
-### 1. Клонировать и установить
+- Python 3.11+
+- `python-pptx` — `pip install python-pptx`
 
-```bash
-git clone <repo-url> penpot-pptx
-cd penpot-pptx
-npm install
-```
-
-### 2. Запустить локально
+## Быстрый старт
 
 ```bash
-npm run build    # Собрать плагин
-npm run preview  # Запустить на http://localhost:4400
+# Установка
+pip install python-pptx
+
+# Положи шрифты в папку fonts/ (если есть кастомные)
+mkdir fonts
+cp ~/Downloads/*.otf fonts/
+
+# Экспорт .penpot в браузере: File → Export → .penpot file
+
+# Конвертация
+python penpot2pptx.py input.penpot output.pptx
 ```
 
-### 3. Загрузить в Penpot
+## Как это работает
 
-1. Откройте Penpot → любой проект
-2. Нажмите `Ctrl + Alt + P` → Plugin Manager
-3. Вставьте URL: `http://localhost:4400/manifest.json`
-4. Нажмите «Install»
+```
+.penpot файл (ZIP)
+  ├── manifest.json           # метаданные
+  ├── files/{id}/pages/{id}/*.json   # шейпы (текст, rect, image, frame)
+  ├── files/{id}/media/*.json        # медиа-маппинги (fillImage.id → mediaId)
+  └── objects/*.png                  # бинарные изображения
+         │
+         ▼
+   penpot2pptx.py
+         │
+         ├── 1. Парсинг ZIP: шейпы, фреймы, медиа
+         ├── 2. Масштабирование: px → дюймы (scale_x/y)
+         ├── 3. python-pptx: тексты с форматированием, картинки, заливки
+         ├── 4. Встраивание шрифтов из fonts/:
+         │      • .otf → .odttf (первые 32 байта открыты, остальное XOR c GUID)
+         │      • [Content_Types].xml — MIME-регистрация
+         │      • ppt/_rels/presentation.xml.rels — font relationships
+         └── 5. Сохранение .pptx
+```
 
-### 4. Использование
+## Структура шрифтов
 
-1. Откройте плагин из панели инструментов или меню Plugins
-2. Нажмите «Refresh» чтобы загрузить список фреймов
-3. Отметьте нужные фреймы и нажмите «Export to PPTX»
-4. Файл скачается автоматически
+Положи `.ttf`/`.otf` файлы в папку `fonts/` — скрипт автоматически встроит их в `.pptx` с OOXML-обфускацией.
+
+Имена файлов не важны — скрипт матчит шрифты по полю `fontFamily` в Penpot-данных.
+
+```
+fonts/
+├── Styrene A LC-Black.otf
+├── Styrene A LC-Bold.otf
+├── Styrene A LC-Medium.otf
+├── Styrene A LC-Regular.otf
+├── Styrene B LC-Black.otf
+├── Styrene B LC-Bold.otf
+├── Styrene B LC-Medium.otf
+└── Styrene B LC-Regular.otf
+```
+
+Если какого-то шрифта нет в `fonts/` — PowerPoint использует системный fallback.
+
+## Использование
+
+```bash
+python penpot2pptx.py input.penpot [output.pptx]
+```
+
+- `input.penpot` — файл, экспортированный из Penpot
+- `output.pptx` — опционально, по умолчанию `input.pptx`
+
+## Ограничения
+
+- SVG-шейпы (path, boolean) конвертируются как цветные прямоугольники
+- Группы (group) обрабатываются, но без трансформаций
+- Компоненты (componentRoot) не становятся слайдами
+- Скрытые элементы (hideInViewer) пропускаются
+- Скругления (borderRadius) не поддерживаются python-pptx
 
 ## Технологии
 
-- [Vite](https://vitejs.dev/) — сборка
-- [TypeScript](https://www.typescriptlang.org/) — типизация
-- [Penpot Plugin API](https://help.penpot.app/plugins/) — `@penpot/plugin-types`, `@penpot/plugin-styles`
-- [PptxGenJS](https://gitbrent.github.io/PptxGenJS/) — генерация PPTX в браузере
+- [python-pptx](https://python-pptx.readthedocs.io/) — генерация PPTX
+- Стандартная библиотека Python: `zipfile`, `json`, `uuid`
+- OOXML font obfuscation: первые 32 байта открыты, остальное XOR с GUID
 
-## Структура
+## Структура проекта
 
 ```
-src/
-├── plugin.ts          # Penpot API entry point
-├── main.ts            # UI logic (frame list, buttons)
-├── style.css          # Penpot-themed styles
-├── pptx-builder.ts    # Core PPTX generation
-└── svg-renderer.ts    # SVG markup + font-face injection
-public/
-├── manifest.json      # Penpot plugin manifest v2
-└── icon.png           # Plugin icon 56×56
+penpot-pptx/
+├── penpot2pptx.py       # ← основной инструмент
+├── fonts/               # шрифты (.ttf/.otf) для встраивания
+├── src/                 # (не используется) старый плагин
+├── public/              # (не используется) манифест плагина
+└── new1.penpot          # тестовый .penpot файл
 ```
 
 ## Лицензия

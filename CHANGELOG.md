@@ -1,0 +1,56 @@
+# Changelog
+
+## 2.0.0 — 2026-07-14
+
+### Переход на локальный конвертер
+
+- **Плагин (Penpot Plugin) больше не используется.**
+  - Причина: Penpot SES-песочница блокирует FileReader, Blob, DOM API, динамические импорты.
+  - PPTX-генерация (`pptxgenjs`) несовместима с песочницей.
+  - Вся логика перенесена в локальный Python-скрипт `penpot2pptx.py`.
+
+### Добавлено
+
+- **`penpot2pptx.py`** — локальный конвертер `.penpot` → `.pptx`
+- Парсинг `.penpot` ZIP-архива: шейпы, фреймы, медиа-маппинги
+- Масштабирование координат фрейма под размеры слайда (scale_x/y)
+- Тексты с сохранением: fontFamily, fontSize, fontWeight, fontStyle, цвет, выравнивание
+- Изображения: цепочка резолва `fillImage.id → media JSON → mediaId → objects/{id}.png`
+- Цветные прямоугольники с заливкой и обводкой
+- Встраивание кастомных шрифтов в PPTX:
+  - Папка `fonts/` — пользователь кладёт `.ttf`/`.otf`
+  - OOXML-обфускация: первые 32 байта открыты, остальное XOR с GUID
+  - `[Content_Types].xml` — MIME-регистрация
+  - `ppt/_rels/presentation.xml.rels` — font relationships с `TargetMode="Internal"`
+- CORS-заголовки в Vite dev-сервере (для плагина)
+
+### Изменено
+
+- Vite-сборка разделена на UI (ESM) и плагин (IIFE)
+- `index.html` — упрощён до `<script type="module">`
+- `plugin.ts` — убраны импорты pptxgenjs/FileReader, только сбор JSON через Penpot API
+- `main.ts` — логика генерации PPTX и скачивания перенесена сюда
+
+### Исправлено
+
+- CORS-ошибка при загрузке плагина (`Access-Control-Allow-Origin: *`)
+- SES-ошибка `SES_IMPORT_REJECTED` (динамические импорты заменены на статические)
+- Скачивание PPTX из iframe вместо песочницы (Blob + a.click())
+- Резолв картинок через media-маппинг (а не напрямую fillImage.id)
+- Переполнение слайда (scale_x/y вместо фиксированных px → inches)
+
+---
+
+## 1.0.0 — 2026-07-14 (не завершён, заброшен)
+
+### Penpot Plugin (Vite + TypeScript + pptxgenjs)
+
+- Скаффолдинг: Vite, TypeScript, `@penpot/plugin-types`, `pptxgenjs`
+- UI: список фреймов с чекбоксами, кнопка Export
+- `plugin.ts` — связь Penpot API и iframe
+- `pptx-builder.ts` — ядро генерации PPTX (тексты + SVG)
+- `svg-renderer.ts` — SVG-генерация с @font-face
+- IIFE-сборка для SES-песочницы
+- CORS-заголовки для dev-сервера
+- Иконка плагина 56×56
+- README и документация
