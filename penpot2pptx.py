@@ -790,10 +790,10 @@ def _process_shapes(slide, parent_frame, all_shapes, zf, file_id, slide_x, slide
             continue
 
         # Relative position within slide frame, scaled to slide inches
-        left = (shape.get("x", 0) - slide_x) * scale_x
-        top = (shape.get("y", 0) - slide_y) * scale_y
-        width = shape.get("width", 0) * scale_x
-        height = shape.get("height", 0) * scale_y
+        left = ((shape.get("x") or 0) - slide_x) * scale_x
+        top = ((shape.get("y") or 0) - slide_y) * scale_y
+        width = (shape.get("width") or 0) * scale_x
+        height = (shape.get("height") or 0) * scale_y
 
         t = shape.get("type")
 
