@@ -29,36 +29,47 @@ ROOT_ID = "00000000-0000-0000-0000-000000000000"
 
 def parse_text_content(node):
     """
-    Traverse Penpot text content tree and return a list of paragraphs,
-    where each paragraph is a list of runs.
+    Traverse Penpot text content tree and return a list of (paragraph_attrs, runs)
+    tuples, where paragraph_attrs is the closest ancestor dict carrying textAlign
+    (or None), and runs is a list of text run dicts.
     """
     paragraphs = []
-    
-    def traverse(n, current_para_runs=None):
+
+    def traverse(n, current_para_runs=None, current_para_attrs=None):
         if not isinstance(n, dict):
             return
-            
+
+        # Non-typed container nodes (children of paragraph-set) carry paragraph-level
+        # textAlign — track them as current_para_attrs.
         t = n.get("type")
-        if t == "paragraph":
-            # Start a new paragraph
-            para_runs = []
-            paragraphs.append(para_runs)
-            # Traverse children of this paragraph
+        if not t and n.get("children") is not None:
+            pa = n if (n.get("textAlign") or n.get("textDecoration")) else current_para_attrs
             for child in n.get("children", []):
-                traverse(child, para_runs)
+                traverse(child, current_para_runs, pa)
+            return
+
+        if t == "paragraph":
+            para_runs = []
+            pa = n if (n.get("textAlign") or n.get("textDecoration")) else current_para_attrs
+            paragraphs.append((pa, para_runs))
+            for child in n.get("children", []):
+                traverse(child, para_runs, pa)
+        elif t == "paragraph-set":
+            for child in n.get("children", []):
+                traverse(child, current_para_runs, current_para_attrs)
         elif n.get("text") is not None:
-            # It's a text run
+            # Text run
             if current_para_runs is not None:
                 current_para_runs.append(n)
             else:
                 para_runs = [n]
-                paragraphs.append(para_runs)
+                paragraphs.append((current_para_attrs, para_runs))
         else:
             for child in n.get("children", []):
-                traverse(child, current_para_runs)
-                
+                traverse(child, current_para_runs, current_para_attrs)
+
     traverse(node)
-    
+
     if not paragraphs:
         runs = []
         def traverse_flat(n):
@@ -69,8 +80,8 @@ def parse_text_content(node):
                     traverse_flat(child)
         traverse_flat(node)
         if runs:
-            paragraphs.append(runs)
-            
+            paragraphs.append((None, runs))
+
     return paragraphs
 
 
@@ -132,15 +143,16 @@ def add_textbox_shape(slide, shape, left_in, top_in, width_in, height_in, scale_
     tf.margin_bottom = Inches(0)
     _strip_effects(txBox)
 
-    for i, para_runs in enumerate(paragraphs_data):
+    for i, (para_attrs, para_runs) in enumerate(paragraphs_data):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         
-        # Align from paragraph or runs
-        align_val = None
-        for run_data in para_runs:
-            if run_data.get("textAlign"):
-                align_val = run_data.get("textAlign")
-                break
+        # Alignment: check paragraph attrs first, then fall back to run-level
+        align_val = (para_attrs or {}).get("textAlign")
+        if not align_val:
+            for run_data in para_runs:
+                if run_data.get("textAlign"):
+                    align_val = run_data.get("textAlign")
+                    break
         if align_val:
             p.alignment = text_align_enum(align_val)
 
@@ -790,10 +802,22 @@ def _process_shapes(slide, parent_frame, all_shapes, zf, file_id, slide_x, slide
             continue
 
         # Relative position within slide frame, scaled to slide inches
-        left = ((shape.get("x") or 0) - slide_x) * scale_x
-        top = ((shape.get("y") or 0) - slide_y) * scale_y
-        width = (shape.get("width") or 0) * scale_x
-        height = (shape.get("height") or 0) * scale_y
+        # For shapes with null x/y (e.g. paths inside groups), fall back to selrect
+        if (shape.get("x") is None or shape.get("width") is None) and shape.get("selrect"):
+            sr = shape["selrect"]
+            sh_x = sr.get("x", 0)
+            sh_y = sr.get("y", 0)
+            sh_w = sr.get("width", 1)
+            sh_h = sr.get("height", 1)
+            left = (sh_x - slide_x) * scale_x
+            top = (sh_y - slide_y) * scale_y
+            width = sh_w * scale_x
+            height = sh_h * scale_y
+        else:
+            left = ((shape.get("x") or 0) - slide_x) * scale_x
+            top = ((shape.get("y") or 0) - slide_y) * scale_y
+            width = (shape.get("width") or 0) * scale_x
+            height = (shape.get("height") or 0) * scale_y
 
         t = shape.get("type")
 
