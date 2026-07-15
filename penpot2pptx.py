@@ -9,6 +9,8 @@ colored rectangles, and nested shape groups.
 import zipfile, json, sys, io, os
 from functools import lru_cache
 
+from PIL import Image
+
 from pptx import Presentation
 from pptx.util import Inches, Pt, Emu
 from pptx.oxml.ns import qn
@@ -108,6 +110,42 @@ def _strip_effects(sp):
     style = sp._element.find(qn("p:style"))
     if style is not None:
         sp._element.remove(style)
+
+
+def _center_crop_image(img_bytes, target_w_in, target_h_in):
+    """Center-crop image to match target aspect ratio (like CSS object-fit: cover).
+
+    Returns unchanged bytes if image already matches or on error.
+    """
+    if target_w_in <= 0 or target_h_in <= 0:
+        return img_bytes
+    try:
+        pil_img = Image.open(io.BytesIO(img_bytes))
+        img_w, img_h = pil_img.size
+        if img_w <= 0 or img_h <= 0:
+            return img_bytes
+        target_aspect = target_w_in / target_h_in
+        img_aspect = img_w / img_h
+
+        if abs(target_aspect - img_aspect) < 0.01:
+            return img_bytes  # already matches
+
+        if target_aspect > img_aspect:
+            # Target is wider → crop height
+            new_h = int(img_w / target_aspect)
+            top = (img_h - new_h) // 2
+            pil_img = pil_img.crop((0, top, img_w, top + new_h))
+        else:
+            # Target is taller → crop width
+            new_w = int(img_h * target_aspect)
+            left = (img_w - new_w) // 2
+            pil_img = pil_img.crop((left, 0, left + new_w, img_h))
+
+        buf = io.BytesIO()
+        pil_img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return img_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +272,8 @@ def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf, fi
         media_id = fill_image.get("id")
         img_bytes = resolve_image_bytes(media_id, zf, file_id)
         if img_bytes:
+            # Penpot image fills act like object-fit: cover
+            img_bytes = _center_crop_image(img_bytes, width_in, height_in)
             slide.shapes.add_picture(
                 io.BytesIO(img_bytes),
                 Inches(left_in), Inches(top_in),
@@ -293,7 +333,7 @@ def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf, fi
 
 
 def add_image_shape(slide, shape, left_in, top_in, width_in, height_in, zf, file_id):
-    """Add an image shape (fillImage-based)."""
+    """Add an image shape (fillImage-based) with aspect-preserving center crop."""
     fills = shape.get("fills", [])
     if fills:
         fi = fills[0].get("fillImage")
@@ -301,6 +341,7 @@ def add_image_shape(slide, shape, left_in, top_in, width_in, height_in, zf, file
             media_id = fi.get("id")
             img_bytes = resolve_image_bytes(media_id, zf, file_id)
             if img_bytes:
+                img_bytes = _center_crop_image(img_bytes, width_in, height_in)
                 slide.shapes.add_picture(
                     io.BytesIO(img_bytes),
                     Inches(left_in), Inches(top_in),
