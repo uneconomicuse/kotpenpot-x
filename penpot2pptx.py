@@ -95,8 +95,13 @@ def px_to_inches(px):
 # Shape renderers
 # ---------------------------------------------------------------------------
 
-def add_textbox_shape(slide, shape, left_in, top_in, width_in, height_in):
-    """Add a formatted textbox to a slide from a Penpot text shape."""
+def add_textbox_shape(slide, shape, left_in, top_in, width_in, height_in, scale_y=1.0):
+    """Add a formatted textbox to a slide from a Penpot text shape.
+
+    Penpot fontSize is in CSS pixels at 96dpi. The shape position is already
+    scaled to slide inches, but font size needs its own px→pt conversion
+    using the same scale factor applied to heights (scale_y).
+    """
     content = shape.get("content")
     if not content:
         return
@@ -163,7 +168,10 @@ def add_textbox_shape(slide, shape, left_in, top_in, width_in, height_in):
             fs = run_data.get("fontSize")
             if fs is not None:
                 try:
-                    font.size = Pt(float(fs))
+                    # Penpot fontSize is in CSS px at 96dpi. Convert to points
+                    # using the same scale factor applied to shape heights.
+                    # px * scale_y → inches, *72 → points.
+                    font.size = Pt(float(fs) * scale_y * 72)
                 except (ValueError, TypeError):
                     pass
 
@@ -214,13 +222,32 @@ def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf, fi
 
     # --- Color fill ---
     fill_color = fill.get("fillColor")
-    shape_type = MSO_SHAPE.RECTANGLE if shape.get("type") in ("rect", "path") else MSO_SHAPE.OVAL
+    t = shape.get("type", "")
+    if t == "circle" or t == "ellipse":
+        shape_type = MSO_SHAPE.OVAL
+    elif shape.get("r1") or shape.get("r2") or shape.get("r3") or shape.get("r4"):
+        # Penpot uses individual corner radii r1-r4 (e.g. r1=48).
+        shape_type = MSO_SHAPE.ROUNDED_RECTANGLE
+    else:
+        shape_type = MSO_SHAPE.RECTANGLE
 
     sp = slide.shapes.add_shape(
         shape_type,
         Inches(left_in), Inches(top_in),
         Inches(width_in), Inches(height_in),
     )
+
+    # Apply corner radius for rounded rectangles
+    if shape_type == MSO_SHAPE.ROUNDED_RECTANGLE:
+        r_vals = [shape.get(k) or 0 for k in ("r1", "r2", "r3", "r4")]
+        max_r = max(r_vals)
+        # Penpot corner radius in px, PPTX expects fraction of smaller side
+        shape_w = shape.get("width", 1)
+        shape_h = shape.get("height", 1)
+        # ponytail: use max uniform radius — PPTX ROUNDED_RECTANGLE only supports
+        # one adjustment value; asymmetric per-corner radii lost (upgrade: custom XML shapes)
+        fraction = min(max_r / min(shape_w, shape_h), 1.0)
+        sp.adjustments[0] = fraction
 
     if fill_color:
         sp.fill.solid()
@@ -759,8 +786,8 @@ def _process_shapes(slide, parent_frame, all_shapes, zf, file_id, slide_x, slide
         t = shape.get("type")
 
         if t == "text":
-            add_textbox_shape(slide, shape, left, top, width, height)
-        elif t in ("rect", "ellipse", "path"):
+            add_textbox_shape(slide, shape, left, top, width, height, scale_y)
+        elif t in ("rect", "circle", "ellipse", "path"):
             add_graphic_shape(slide, shape, left, top, width, height, zf, file_id)
         elif t == "image":
             add_image_shape(slide, shape, left, top, width, height, zf, file_id)
