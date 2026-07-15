@@ -11,6 +11,7 @@ from functools import lru_cache
 
 from pptx import Presentation
 from pptx.util import Inches, Pt, Emu
+from pptx.oxml.ns import qn
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.enum.shapes import MSO_SHAPE
@@ -91,6 +92,13 @@ def px_to_inches(px):
     return px / 96.0
 
 
+def _strip_effects(sp):
+    """Remove the PowerPoint theme style element that causes drop shadows."""
+    style = sp._element.find(qn("p:style"))
+    if style is not None:
+        sp._element.remove(style)
+
+
 # ---------------------------------------------------------------------------
 # Shape renderers
 # ---------------------------------------------------------------------------
@@ -122,6 +130,7 @@ def add_textbox_shape(slide, shape, left_in, top_in, width_in, height_in, scale_
     tf.margin_right = Inches(0)
     tf.margin_top = Inches(0)
     tf.margin_bottom = Inches(0)
+    _strip_effects(txBox)
 
     for i, para_runs in enumerate(paragraphs_data):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
@@ -248,6 +257,8 @@ def add_graphic_shape(slide, shape, left_in, top_in, width_in, height_in, zf, fi
         # one adjustment value; asymmetric per-corner radii lost (upgrade: custom XML shapes)
         fraction = min(max_r / min(shape_w, shape_h), 1.0)
         sp.adjustments[0] = fraction
+
+    _strip_effects(sp)
 
     if fill_color:
         sp.fill.solid()
@@ -762,6 +773,7 @@ def _draw_background(slide, frame):
             except Exception:
                 pass
             sp.line.fill.background()
+            _strip_effects(sp)
 
 
 def _process_shapes(slide, parent_frame, all_shapes, zf, file_id, slide_x, slide_y, scale_x, scale_y):
