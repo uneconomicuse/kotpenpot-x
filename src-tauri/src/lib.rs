@@ -5,7 +5,6 @@ use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 #[tauri::command]
 fn select_file() -> Option<String> {
@@ -101,7 +100,7 @@ fn toggle_pet_window(app: tauri::AppHandle, show: bool) {
         if show {
             let _ = pet_window.show();
             // Start hit-test polling when pet becomes visible
-            start_pet_polling(app, pet_window);
+            start_pet_polling(app.clone(), pet_window);
         } else {
             let _ = pet_window.hide();
         }
@@ -183,11 +182,10 @@ fn start_pet_polling(app: tauri::AppHandle, pet_window: tauri::WebviewWindow) {
 
                 if inside != was_inside {
                     was_inside = inside;
-                    // Tauri WebviewWindow methods must be called from the app thread.
-                    // We use `app.run_on_main_thread` to safely toggle from this polling thread.
-                    let app_clone = app.clone();
-                    let _ = app_clone.run_on_main_thread(move || {
-                        if let Some(pw) = app_clone.get_webview_window("pet") {
+                    let handle = app.clone();
+                    let h2 = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        if let Some(pw) = h2.get_webview_window("pet") {
                             let _ = pw.set_ignore_cursor_events(!inside);
                         }
                     });
