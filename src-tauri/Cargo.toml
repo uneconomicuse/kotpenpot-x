@@ -25,4 +25,3 @@ tauri = { version = "2.11.3", features = ["tray-icon", "image-png"] }
 tauri-plugin-log = "2"
 rfd = "0.14"
 open = "5"
-raw-window-handle = "0.6"

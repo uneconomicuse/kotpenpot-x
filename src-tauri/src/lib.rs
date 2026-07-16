@@ -1,10 +1,10 @@
 use tauri::{Manager, Emitter, Window};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::menu::{Menu, MenuItem};
+use tauri::window::Effect;
 use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 #[tauri::command]
 fn select_file() -> Option<String> {
@@ -99,106 +99,11 @@ fn toggle_pet_window(app: tauri::AppHandle, show: bool) {
     if let Some(pet_window) = app.get_webview_window("pet") {
         if show {
             let _ = pet_window.show();
-            // Start hit-test polling when pet becomes visible
-            start_pet_polling(app.clone(), pet_window);
         } else {
             let _ = pet_window.hide();
         }
         let _ = app.emit("pet-toggle-changed", show);
     }
-}
-
-/// Spawns a thread that continuously checks if the cursor is over the pet window.
-/// When the cursor is inside → setIgnoreCursorEvents(false) — window catches mouse.
-/// When the cursor is outside → setIgnoreCursorEvents(true) — window is transparent to clicks.
-///
-/// This is the ONLY approach verified to work on Windows with Tauri v2 transparent
-/// windows (see tauri2-transparent-through, tauri-clickthrough-demo on GitHub).
-/// Win32 WS_EX_TRANSPARENT hacks don't work because WebView2 manages hit-test
-/// at its own level, independently of the HWND extended styles.
-fn start_pet_polling(app: tauri::AppHandle, pet_window: tauri::WebviewWindow) {
-    static POLLING_ACTIVE: AtomicBool = AtomicBool::new(false);
-    if POLLING_ACTIVE.swap(true, Ordering::SeqCst) {
-        return; // Already polling
-    }
-
-    std::thread::spawn(move || {
-        // Win32 FFI for cursor position and window rect polling
-        #[cfg(target_os = "windows")]
-        {
-            // We only need a minimal Win32 FFI for polling — no window style hacks
-            extern "system" {
-                fn GetCursorPos(lpPoint: *mut Point) -> i32;
-                fn GetWindowRect(hWnd: *mut std::ffi::c_void, lpRect: *mut Rect) -> i32;
-            }
-            #[repr(C)]
-            struct Point { x: i32, y: i32 }
-            #[repr(C)]
-            struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
-
-            // Resolve HWND once
-            let hwnd = {   
-                use raw_window_handle::HasWindowHandle;
-                pet_window.window_handle().ok().and_then(|h| {
-                    if let raw_window_handle::RawWindowHandle::Win32(wh) = h.as_ref() {
-                        Some(wh.hwnd.get() as *mut std::ffi::c_void)
-                    } else { None }
-                })
-            };
-
-            let Some(hwnd) = hwnd else { 
-                POLLING_ACTIVE.store(false, Ordering::SeqCst);
-                return;
-            };
-
-            let mut was_inside = false;
-
-            loop {
-                // Re-check if pet is still visible (polling stops on hide)
-                if !pet_window.is_visible().unwrap_or(false) {
-                    POLLING_ACTIVE.store(false, Ordering::SeqCst);
-                    break;
-                }
-
-                let mut cursor = Point { x: 0, y: 0 };
-                let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
-
-                unsafe {
-                    if GetCursorPos(&mut cursor) == 0 { 
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                        continue;
-                    }
-                    if GetWindowRect(hwnd, &mut rect) == 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                        continue; 
-                    }
-                }
-
-                let inside = cursor.x >= rect.left 
-                    && cursor.x < rect.right 
-                    && cursor.y >= rect.top 
-                    && cursor.y < rect.bottom;
-
-                if inside != was_inside {
-                    was_inside = inside;
-                    let handle = app.clone();
-                    let h2 = handle.clone();
-                    let _ = handle.run_on_main_thread(move || {
-                        if let Some(pw) = h2.get_webview_window("pet") {
-                            let _ = pw.set_ignore_cursor_events(!inside);
-                        }
-                    });
-                }
-
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-        }
-
-        #[cfg(not(target_os = "windows"))]
-        {
-            POLLING_ACTIVE.store(false, Ordering::SeqCst);
-        }
-    });
 }
 
 #[tauri::command]
@@ -214,6 +119,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .setup(|app| {
+            // Apply Acrylic blur effect to pet window — replaces transparent:true
+            // which makes the window click-through on Windows.
+            // Acrylic keeps the window semi-transparent WITH working mouse capture.
+            if let Some(pet_window) = app.get_webview_window("pet") {
+                // ponytail: Acrylic gives blur transparency without WS_EX_TRANSPARENT.
+                // Falls back to solid color on unsupported systems — still usable.
+                let _ = pet_window.set_effect(Effect::Acrylic);
+            }
+
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let show_i = MenuItem::with_id(app, "show", "Открыть", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;

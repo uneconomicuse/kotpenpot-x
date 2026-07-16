@@ -688,6 +688,8 @@ input:checked + .slider:before {
 body.is-pet-window {
   background: transparent !important;
   overflow: hidden;
+  /* ponytail: Acrylic blur handles transparency at window level.
+     CSS background must stay transparent so the blur effect shows through. */
 }
 body.is-pet-window::before {
   display: none !important; /* Hide background glow */
