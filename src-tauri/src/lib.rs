@@ -142,7 +142,7 @@ fn fix_pet_hittest(app: tauri::AppHandle) -> Result<(), String> {
                 .map_err(|e| e.to_string())?
                 .as_ref();
             if let raw_window_handle::RawWindowHandle::Win32(wh) = hwnd {
-                let hwnd_ptr = wh.hwnd as *mut std::ffi::c_void;
+                let hwnd_ptr = wh.hwnd.get() as *mut std::ffi::c_void;
                 unsafe {
                     let ex = win32_pet_fix::GetWindowLongW(hwnd_ptr, win32_pet_fix::GWL_EXSTYLE);
 
