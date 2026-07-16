@@ -125,7 +125,7 @@ pub fn run() {
             if let Some(pet_window) = app.get_webview_window("pet") {
                 // ponytail: Acrylic gives blur transparency without WS_EX_TRANSPARENT.
                 // Falls back to solid color on unsupported systems — still usable.
-                let _ = pet_window.set_effect(Effect::Acrylic);
+                let _ = pet_window.set_effects(Effect::Acrylic);
             }
 
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
