@@ -130,7 +130,6 @@ fn start_pet_polling(app: tauri::AppHandle, pet_window: tauri::WebviewWindow) {
             extern "system" {
                 fn GetCursorPos(lpPoint: *mut Point) -> i32;
                 fn GetWindowRect(hWnd: *mut std::ffi::c_void, lpRect: *mut Rect) -> i32;
-                fn ScreenToClient(hWnd: *mut std::ffi::c_void, lpPoint: *mut Point) -> i32;
             }
             #[repr(C)]
             struct Point { x: i32, y: i32 }
