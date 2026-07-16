@@ -5,6 +5,19 @@ use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
+// Win32 FFI for stripping WS_EX_TRANSPARENT from pet window
+// (WebView2 adds it when transparency is on, but it makes the window click-through)
+#[cfg(target_os = "windows")]
+mod win32_pet_fix {
+    // raw FFI declarations (user32.dll — always available)
+    extern "system" {
+        pub fn GetWindowLongW(hWnd: *mut std::ffi::c_void, nIndex: i32) -> i32;
+        pub fn SetWindowLongW(hWnd: *mut std::ffi::c_void, nIndex: i32, dwNewLong: i32) -> i32;
+    }
+    pub const GWL_EXSTYLE: i32 = -20;
+    pub const WS_EX_TRANSPARENT: i32 = 0x00000020;
+}
+
 #[tauri::command]
 fn select_file() -> Option<String> {
     let file = rfd::FileDialog::new()
@@ -116,6 +129,36 @@ fn toggle_pet_window(app: tauri::AppHandle, show: bool) {
     }
 }
 
+/// Strips WS_EX_TRANSPARENT from the pet window's extended styles.
+/// Called from JS with setTimeout after show() — gives WebView2 time
+/// to finish layered init. WS_EX_LAYERED stays intact (transparency works).
+#[tauri::command]
+fn fix_pet_hittest(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use raw_window_handle::HasWindowHandle;
+        if let Some(pet_window) = app.get_webview_window("pet") {
+            let hwnd = pet_window.window_handle()
+                .map_err(|e| e.to_string())?
+                .as_ref();
+            if let raw_window_handle::RawWindowHandle::Win32(wh) = hwnd {
+                let hwnd_ptr = wh.hwnd as *mut std::ffi::c_void;
+                unsafe {
+                    let ex = win32_pet_fix::GetWindowLongW(hwnd_ptr, win32_pet_fix::GWL_EXSTYLE);
+
+                    // Check if WS_EX_TRANSPARENT is actually set before modifying
+                    let new_ex = ex & !win32_pet_fix::WS_EX_TRANSPARENT;
+                    if new_ex != ex {
+                        win32_pet_fix::SetWindowLongW(hwnd_ptr, win32_pet_fix::GWL_EXSTYLE, new_ex);
+                    }
+                }
+                return Ok(());
+            }
+        }
+    }
+    Ok(()) // non-Windows: no-op
+}
+
 #[tauri::command]
 fn show_main_window(app: tauri::AppHandle) {
     if let Some(main_window) = app.get_webview_window("main") {
@@ -129,13 +172,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .setup(|app| {
-            // Enable mouse events on the transparent pet window
-            // (transparent windows on Windows may get WS_EX_TRANSPARENT by default,
-            // causing ALL mouse events to pass through to the desktop below)
-            if let Some(pet_window) = app.get_webview_window("pet") {
-                let _ = pet_window.set_ignore_cursor_events(false);
-            }
-
             // Build Tray Menu and Items
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let show_i = MenuItem::with_id(app, "show", "Открыть", true, None::<&str>)?;
@@ -180,7 +216,8 @@ pub fn run() {
             close_app,
             minimize_app,
             toggle_pet_window,
-            show_main_window
+            show_main_window,
+            fix_pet_hittest
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

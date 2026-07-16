@@ -23,8 +23,8 @@ if (windowLabel === 'pet') {
   sprite.style.setProperty('--frame-count', anim.frameCount.toString());
   sprite.style.setProperty('--anim-duration', `${anim.duration}s`);
 
-  // ponytail: manual window dragging — startDragging() is unreliable on
-  // transparent Windows layered windows. Flag guards physics loop from fighting.
+  // Window dragging: manual tracking (startDragging unreliable on transparent windows)
+  // Physics loop is guarded by isDragging flag below
   let isDragging = false;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -121,6 +121,12 @@ if (windowLabel === 'pet') {
   };
 
   initPosition();
+
+  // ponytail: WebView2 adds WS_EX_TRANSPARENT during transparent init.
+  // Wait 500ms then strip it — keeps WS_EX_LAYERED (transparency), drops click-through.
+  setTimeout(async () => {
+    await invoke('fix_pet_hittest');
+  }, 500);
 
   // Listen for window position changes (updates internal coordinate model on drag)
   appWindow.onPositionChanged(({ payload: position }) => {
@@ -226,6 +232,10 @@ if (windowLabel === 'pet') {
   desktopPetToggle.addEventListener('change', async () => {
     const show = desktopPetToggle.checked;
     await invoke('toggle_pet_window', { show });
+    if (show) {
+      // Re-strip WS_EX_TRANSPARENT after re-show (WebView2 may re-add it)
+      setTimeout(() => invoke('fix_pet_hittest'), 400);
+    }
   });
 
   listen<boolean>('pet-toggle-changed', (event) => {
@@ -239,6 +249,8 @@ if (windowLabel === 'pet') {
   desktopPetToggle.checked = savedDesktopState;
   if (savedDesktopState) {
     invoke('toggle_pet_window', { show: true });
+    // Also fix hit-test on restored pet window
+    setTimeout(() => invoke('fix_pet_hittest'), 400);
   }
 
   // Restore tray settings state (default true)
