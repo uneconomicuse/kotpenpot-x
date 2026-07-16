@@ -1,7 +1,6 @@
 use tauri::{Manager, Emitter, Window};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::menu::{Menu, MenuItem};
-use tauri::window::Effect;
 use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -119,15 +118,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .setup(|app| {
-            // Apply Acrylic blur effect to pet window — replaces transparent:true
-            // which makes the window click-through on Windows.
-            // Acrylic keeps the window semi-transparent WITH working mouse capture.
-            if let Some(pet_window) = app.get_webview_window("pet") {
-                // ponytail: Acrylic gives blur transparency without WS_EX_TRANSPARENT.
-                // Falls back to solid color on unsupported systems — still usable.
-                let _ = pet_window.set_effects(Effect::Acrylic);
-            }
-
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let show_i = MenuItem::with_id(app, "show", "Открыть", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
