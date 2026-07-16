@@ -1,8 +1,8 @@
 import os
 from PIL import Image
 
-raw_path = r"C:\Users\Roman\.gemini\antigravity\brain\d64d5252-437f-409a-9072-3061a8dbcb0d\white_cat_spritesheet_1784209124630.jpg"
-output_dir = r"c:\0_pets\penpot-pptx\public"
+raw_path = os.path.join(os.path.dirname(__file__), '..', 'raw_spritesheet.jpg')
+output_dir = os.path.join(os.path.dirname(__file__), '..', '..')
 
 img = Image.open(raw_path).convert("RGBA")
 width, height = img.size

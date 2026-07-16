@@ -98,18 +98,65 @@ python penpot2pptx.py input.penpot [output.pptx]
 ## Технологии
 
 - [python-pptx](https://python-pptx.readthedocs.io/) — генерация PPTX
+- [Tauri v2](https://v2.tauri.app/) — десктоп-обёртка (Windows)
 - Стандартная библиотека Python: `zipfile`, `json`, `uuid`
 - OOXML font obfuscation: первые 32 байта открыты, остальное XOR с GUID
+
+## Desktop App (Tauri v2)
+
+```bash
+# Установка
+npm install
+
+# Dev-режим (hot reload, запускает Python на бэкенде)
+npm run app:dev
+
+# Production-сборка (в src-tauri/target/release/)
+npm run app:build
+```
+
+**Возможности десктоп-приложения:**
+
+- Drag-and-drop `.penpot` файла или выбор через диалог
+- Прогресс-репортинг в реальном времени (парсинг stdout маркеров Python)
+- **Desktop-питомец** — котик, бегающий по экрану (Catppuccin-стиль, 6 анимаций)
+- **Panel-питомец** — в панели приложения, реагирует на конвертацию
+- **Tray** — сворачивание в системный трей, восстановление по клику
+- Настройки: вкл/выкл питомца, desktop-режим, minimise-to-tray
+- Консоль логов в интерфейсе
+
+**Архитектура:**
+```
+index.html (Vite)
+  └── src/main.ts (два режима: main / pet)
+        ├── src/pet.ts — PetManager (спрайтовые анимации, wandering AI)
+        └── @tauri-apps/api — invoke + listen
+
+src-tauri/ (Rust)
+  ├── lib.rs — 7 IPC-команд + tray setup
+  ├── main.rs — entry point
+  └── tauri.conf.json — 2 окна (main 360×640, pet 128×128)
+```
 
 ## Структура проекта
 
 ```
 penpot-pptx/
-├── penpot2pptx.py       # ← основной инструмент
-├── fonts/               # шрифты (.ttf/.otf) для встраивания
-├── src/                 # (не используется) старый плагин
-├── public/              # (не используется) манифест плагина
-└── new1.penpot          # тестовый .penpot файл
+├── penpot2pptx.py          # ← основной конвертер
+├── fonts/                  # шрифты (.ttf/.otf) для встраивания
+├── src/                    # Tauri frontend (Vite + TypeScript)
+│   ├── main.ts             # два режима: main dashboard + desktop pet
+│   ├── pet.ts              # PetManager — спрайтовые анимации, wandering AI
+│   ├── style.css           # Catppuccin Mocha
+│   └── plugin.ts           # (legacy) Penpot plugin entry point
+├── src-tauri/              # Rust backend (Tauri v2)
+│   ├── src/lib.rs          # 7 IPC-команд + tray
+│   ├── tauri.conf.json     # 2 окна, бандлинг Python-скрипта
+│   └── Cargo.toml
+├── public/                 # статика + спрайты котика
+│   ├── sprites/            # raw_spritesheet.jpg + compile_sprites.py
+│   └── cat-*.png           # финальные спрайты (64×64)
+└── package.json
 ```
 
 ## Лицензия

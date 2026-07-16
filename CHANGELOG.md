@@ -1,5 +1,35 @@
 # Changelog
 
+## 3.0.0 — 2026-07-16
+
+### Tauri v2 Desktop Client
+
+- **Миграция на Tauri v2** — десктоп-приложение для Windows вместо браузерного плагина
+  - Rust backend: 7 IPC-команд (выбор файла, конвертация, открытие папки, tray, окна)
+  - 2 окна: main (360×640, frameless) + pet (128×128, transparent, always-on-top)
+  - System tray с меню «Открыть» / «Выход»
+  - Drag-and-drop `.penpot` → авто-конвертация через Python
+  - Прогресс-репортинг через stdout-маркеры `[PROGRESS] N: message`
+- **Panel Pet (PetManager)** — спрайтовый питомец в панели:
+  - 6 анимаций (idle, walk, dash, sleep, hurt, roll)
+  - Случайное брожение (wandering AI): 4-10 сек интервалы
+  - Реакция на drag-over (бежит к курсору)
+  - Синхронизация с прогресс-баром конвертации
+- **Desktop Pet** — отдельное прозрачное окно на рабочем столе:
+  - Самостоятельное брожение (random walk + физика)
+  - Перетаскивание мышью (JS-based, без HTML5 Drag API)
+  - Drag-and-drop .penpot прямо на котика → запуск конвертации
+  - Анимации: idle, walk, roll
+- **UI (Catppuccin Mocha)**
+  - Кастомный titlebar с кнопками управления окном
+  - Double-bezel карточка питомца с прогресс-баром
+  - Drag-and-drop зона + файловая карточка
+  - Моноширинная консоль логов
+  - Settings drawer (питомец, desktop-режим, tray)
+  - Success overlay с кнопками «Открыть папку» / «Конвертировать другой»
+- **Спрайты** — 8 анимаций котика (idle, walk, dash, sleep, hurt, roll, jump, attack), 64×64px, прозрачный фон, палитра квантована из raw_spritesheet.jpg
+- **`penpot2pptx.py`** — добавлен прогресс-репортинг (`[PROGRESS]` stdout-маркеры)
+
 ## 2.0.0 — 2026-07-14
 
 ### Переход на локальный конвертер

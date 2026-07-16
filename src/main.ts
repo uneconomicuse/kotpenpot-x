@@ -406,6 +406,7 @@ if (windowLabel === 'pet') {
     isConverting = false;
     exportBtn.disabled = false;
     removeFileBtn.style.display = 'block';
+    pet.setBusy(false);
     pet.setState('hurt');
   });
 
@@ -424,6 +425,7 @@ if (windowLabel === 'pet') {
       }, 800);
     } else {
       writeLog('Ошибка конвертации. Проверьте логи в терминале.', 'error');
+      pet.setBusy(false);
       pet.setState('hurt');
     }
   });

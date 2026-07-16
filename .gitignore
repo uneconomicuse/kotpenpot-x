@@ -28,5 +28,8 @@ venv/
 .DS_Store
 Thumbs.db
 
+# Sprite source assets (not needed at runtime)
+sprite/
+
 # Output
 *.pptx
