@@ -138,10 +138,10 @@ fn fix_pet_hittest(app: tauri::AppHandle) -> Result<(), String> {
     {
         use raw_window_handle::HasWindowHandle;
         if let Some(pet_window) = app.get_webview_window("pet") {
-            let hwnd = pet_window.window_handle()
-                .map_err(|e| e.to_string())?
-                .as_ref();
-            if let raw_window_handle::RawWindowHandle::Win32(wh) = hwnd {
+            let handle = pet_window.window_handle()
+                .map_err(|e| e.to_string())?;
+            let raw = handle.as_ref();
+            if let raw_window_handle::RawWindowHandle::Win32(wh) = raw {
                 let hwnd_ptr = wh.hwnd.get() as *mut std::ffi::c_void;
                 unsafe {
                     let ex = win32_pet_fix::GetWindowLongW(hwnd_ptr, win32_pet_fix::GWL_EXSTYLE);
