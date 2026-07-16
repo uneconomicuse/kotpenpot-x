@@ -686,7 +686,7 @@ input:checked + .slider:before {
 
 /* ── Desktop Pet Window Layout overrides ── */
 body.is-pet-window {
-  background: rgba(0, 0, 0, 0.001) !important; /* Minimal alpha: invisible to eye, but prevents Windows click-through on transparent layered windows */
+  background: transparent !important;
   overflow: hidden;
 }
 body.is-pet-window::before {
