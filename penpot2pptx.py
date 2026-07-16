@@ -387,6 +387,8 @@ def resolve_image_bytes(media_id, zf, file_id):
 def convert_penpot_to_pptx(input_path, output_path, min_width=0):
     """Open .penpot ZIP, find frames, and produce a .pptx file."""
 
+    print("[PROGRESS] 10: Чтение ZIP-архива...")
+    sys.stdout.flush()
     with zipfile.ZipFile(input_path, "r") as zf:
         # --- Manifest ---
         manifest = json.loads(zf.read("manifest.json"))
@@ -412,6 +414,8 @@ def convert_penpot_to_pptx(input_path, output_path, min_width=0):
                 obj = json.loads(zf.read(name))
                 all_shapes[obj["id"]] = obj
 
+        print("[PROGRESS] 30: Анализ структуры фреймов...")
+        sys.stdout.flush()
         # --- Find root ---
         root = all_shapes.get(ROOT_ID)
         if not root:
@@ -476,7 +480,13 @@ def convert_penpot_to_pptx(input_path, output_path, min_width=0):
         except Exception:
             blank_layout = prs.slide_layouts[-1]
 
-        for frame in slides:
+        total_slides = len(slides)
+        for idx, frame in enumerate(slides):
+            percent = int(30 + (idx / total_slides) * 50)
+            slide_name = frame.get("name", f"Слайд {idx+1}")
+            print(f"[PROGRESS] {percent}: Конвертация слайда {idx+1}: {slide_name}...")
+            sys.stdout.flush()
+
             slide = prs.slides.add_slide(blank_layout)
 
             # Frame background fill → full-slide rect
@@ -493,8 +503,12 @@ def convert_penpot_to_pptx(input_path, output_path, min_width=0):
             # Children shapes
             _process_shapes(slide, frame, all_shapes, zf, file_id, slide_x, slide_y, scale_x, scale_y)
 
+        print("[PROGRESS] 85: Генерация и сохранение PowerPoint презентации...")
+        sys.stdout.flush()
         prs.save(output_path)
         print(f"\nSaved: {output_path} ({len(slides)} slide(s))")
+        print("[PROGRESS] 100: Презентация успешно сохранена!")
+        sys.stdout.flush()
 
         # Font embedding — disabled (shutil will read fonts from the system)
         # fonts_dir = os.path.join(os.path.dirname(__file__) or '.', 'fonts')

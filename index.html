@@ -1,26 +1,143 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Penpot → PPTX</title>
+  <title>Penpot to PPTX</title>
 </head>
 <body>
-  <div id="app">
-    <header class="header">
-      <h1>Export to PPTX</h1>
-      <p class="subtitle">Select frames to export as slides</p>
-    </header>
-    <div id="frame-list" class="frame-list">
-      <p class="empty-state">Select frames in Penpot and click refresh</p>
+
+  <!-- Custom Titlebar for Tauri Frameless Dragging -->
+  <div class="titlebar">
+    <div class="titlebar-title">
+      <div class="titlebar-dot"></div>
+      <span>Penpot to PPTX</span>
     </div>
-    <footer class="footer">
-      <button id="refresh-btn" class="btn-secondary">Refresh</button>
-      <button id="export-btn" class="btn-primary" disabled>Export to PPTX</button>
-    </footer>
-    <p id="status" class="status"></p>
+    <div class="titlebar-controls">
+      <button class="titlebar-btn" id="titlebar-minimize">―</button>
+      <button class="titlebar-btn close" id="titlebar-close">✕</button>
+    </div>
   </div>
-  <!-- ESM is fine for the iframe — only plugin.js runs in SES sandbox -->
+
+  <div class="app-container">
+    <!-- Header -->
+    <header>
+      <h1>Конвертер PPTX</h1>
+      <div class="header-actions">
+        <button class="settings-btn" id="open-settings-btn" title="Настройки">⚙</button>
+      </div>
+    </header>
+
+    <!-- Mascot Panel (Double-Bezel) -->
+    <div class="card-shell">
+      <div class="card-core">
+        <div class="mascot-track" id="mascot-track">
+          <!-- Data-driven sprite element -->
+          <div id="pet-sprite" class="mascot-cat"></div>
+        </div>
+        <div class="mascot-prog">
+          <div class="mascot-prog-fill" id="mascot-prog-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Drag & Drop Zone -->
+    <div id="drag-zone" class="drag-drop-zone">
+      <div class="drag-icon">↓</div>
+      <div class="drag-text-main">Перетащите .penpot файл сюда</div>
+      <div class="drag-text-sub">или нажмите для выбора файла</div>
+    </div>
+
+    <!-- Selected File Card (hidden by default) -->
+    <div id="file-card" class="file-card" style="display: none;">
+      <div class="file-info">
+        <span class="file-icon">📄</span>
+        <span id="file-name" class="file-name">filename.penpot</span>
+      </div>
+      <button id="remove-file-btn" class="file-remove" title="Убрать файл">✕</button>
+    </div>
+
+    <!-- Convert CTA Button (Button-in-Button) -->
+    <div class="btn-shell">
+      <button class="btn-core" id="export-btn" disabled>
+        <span>Convert to PPTX</span>
+        <div class="btn-icon-circle">→</div>
+      </button>
+    </div>
+
+    <!-- Monospace Console -->
+    <div class="console-shell">
+      <div class="console-core" id="log-console">
+        <div class="log-line info">> Ожидание выбора файла...</div>
+      </div>
+    </div>
+
+    <!-- Micro status line -->
+    <div class="status-text" id="status-line">
+      <span class="status-pulse"></span>
+      <span id="status-label">Готов к работе</span>
+    </div>
+
+    <!-- Settings Drawer (Slide-out) -->
+    <div class="settings-drawer" id="settings-drawer">
+      <div class="settings-header">
+        <span class="settings-title">Настройки</span>
+        <button class="settings-close" id="close-settings-btn">✕</button>
+      </div>
+      <div class="settings-group">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Питомец в панели</div>
+            <div class="setting-desc">Показывать питомца в панели приложения</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="pet-toggle" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">На рабочий стол</div>
+            <div class="setting-desc">Выпустить питомца бегать по экрану</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="desktop-pet-toggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Сворачивать в трей</div>
+            <div class="setting-desc">Сворачивать в трей при закрытии приложения</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="tray-toggle" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <!-- Success Overlay -->
+    <div class="success-overlay" id="success-overlay">
+      <div class="success-icon-wrap">✓</div>
+      <div class="success-title">Готово!</div>
+      <div class="success-sub">Презентация создана рядом с вашим файлом</div>
+      
+      <div class="success-actions">
+        <button class="action-btn primary" id="btn-open-folder">Открыть папку</button>
+        <button class="action-btn" id="btn-reset">Конвертировать другой</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Desktop Pet Window Content (Only visible in pet window mode) -->
+  <div id="desktop-pet-container" style="display: none; width: 100vw; height: 100vh; position: relative;">
+    <div id="desktop-pet-sprite" class="mascot-cat" style="position: absolute; top: 32px; left: 32px; cursor: grab;"></div>
+  </div>
+
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

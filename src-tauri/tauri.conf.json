@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "penpot-pptx",
+  "version": "1.0.0",
+  "identifier": "com.penpot.pptx",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:4400",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Penpot to PPTX",
+        "width": 360,
+        "height": 640,
+        "resizable": false,
+        "decorations": false,
+        "fullscreen": false
+      },
+      {
+        "label": "pet",
+        "title": "Pet",
+        "width": 128,
+        "height": 128,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "visible": false,
+        "fullscreen": false,
+        "shadow": false,
+        "skipTaskbar": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "../penpot2pptx.py",
+      "../fonts/*"
+    ]
+  }
+}

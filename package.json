@@ -6,14 +6,19 @@
   "scripts": {
     "dev": "vite --port 4400",
     "build": "tsc --noEmit && vite build && vite build --config vite.plugin.config.ts",
-    "preview": "vite preview --port 4400"
+    "preview": "vite preview --port 4400",
+    "tauri": "tauri",
+    "app:dev": "tauri dev",
+    "app:build": "tauri build"
   },
   "dependencies": {
-    "@penpot/plugin-types": "^1.4.2",
     "@penpot/plugin-styles": "^1.4.2",
+    "@penpot/plugin-types": "^1.4.2",
+    "@tauri-apps/api": "^2.11.1",
     "pptxgenjs": "^3.12.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4",
     "typescript": "^5.7.0",
     "vite": "^6.0.0",
     "vite-live-preview": "^0.4.0"
