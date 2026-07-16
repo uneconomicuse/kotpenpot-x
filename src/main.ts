@@ -12,10 +12,6 @@ if (windowLabel === 'pet') {
   // DESKTOP PET WINDOW LOGIC
   // ─────────────────────────────────────────────────────────────────────────
   document.body.classList.add('is-pet-window');
-  
-  // On Windows, transparent windows are click-through by default —
-  // we must explicitly enable mouse event capture
-  await appWindow.setIgnoreCursorEvents(false);
 
   const container = document.getElementById('desktop-pet-container')!;
   const sprite = document.getElementById('desktop-pet-sprite')!;
