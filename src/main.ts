@@ -23,11 +23,39 @@ if (windowLabel === 'pet') {
   sprite.style.setProperty('--frame-count', anim.frameCount.toString());
   sprite.style.setProperty('--anim-duration', `${anim.duration}s`);
 
-  // Native Tauri v2 window dragging — lets the OS handle it, no physics conflict
-  sprite.addEventListener('mousedown', (e: MouseEvent) => {
-    if (e.button === 0) {
-      appWindow.startDragging();
-    }
+  // ponytail: manual window dragging — startDragging() is unreliable on
+  // transparent Windows layered windows. Flag guards physics loop from fighting.
+  let isDragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragWindowX = 0;
+  let dragWindowY = 0;
+
+  sprite.addEventListener('mousedown', async (e: MouseEvent) => {
+    if (e.button !== 0 || isDragging) return;
+    isDragging = true;
+    dragStartX = e.screenX;
+    dragStartY = e.screenY;
+    const pos = await appWindow.outerPosition();
+    dragWindowX = pos.x;
+    dragWindowY = pos.y;
+    sprite.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', async (e: MouseEvent) => {
+    if (!isDragging) return;
+    const dx = e.screenX - dragStartX;
+    const dy = e.screenY - dragStartY;
+    petX = dragWindowX + dx;
+    petY = dragWindowY + dy;
+    targetX = petX;
+    await appWindow.setPosition({ type: 'Physical', x: petX, y: petY });
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!isDragging) return;
+    isDragging = false;
+    sprite.style.cursor = 'grab';
   });
 
   // Right click hides the pet
@@ -114,8 +142,9 @@ if (windowLabel === 'pet') {
     }
   };
 
-  // Physics interval
+  // Physics interval — frozen during manual drag
   setInterval(async () => {
+    if (isDragging) return;
     if (state === 'walk') {
       const dx = targetX - petX;
       if (Math.abs(dx) <= walkSpeed) {
