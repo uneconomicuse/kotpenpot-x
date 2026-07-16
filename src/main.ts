@@ -1,11 +1,16 @@
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { PhysicalPosition } from '@tauri-apps/api/dpi';
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
 import { PetManager, CAT_PROFILE } from './pet';
 
 const appWindow = getCurrentWindow();
 const windowLabel = appWindow.label;
+
+function isPenpotPath(filePath: string): boolean {
+  return filePath.toLowerCase().endsWith('.penpot');
+}
 
 if (windowLabel === 'pet') {
   // ─────────────────────────────────────────────────────────────────────────
@@ -31,8 +36,9 @@ if (windowLabel === 'pet') {
   let dragWindowX = 0;
   let dragWindowY = 0;
 
-  sprite.addEventListener('mousedown', async (e: MouseEvent) => {
+  sprite.addEventListener('pointerdown', async (e: PointerEvent) => {
     if (e.button !== 0 || isDragging) return;
+    sprite.setPointerCapture(e.pointerId);
     isDragging = true;
     dragStartX = e.screenX;
     dragStartY = e.screenY;
@@ -42,21 +48,23 @@ if (windowLabel === 'pet') {
     sprite.style.cursor = 'grabbing';
   });
 
-  window.addEventListener('mousemove', async (e: MouseEvent) => {
+  window.addEventListener('pointermove', async (e: PointerEvent) => {
     if (!isDragging) return;
     const dx = e.screenX - dragStartX;
     const dy = e.screenY - dragStartY;
     petX = dragWindowX + dx;
     petY = dragWindowY + dy;
     targetX = petX;
-    await appWindow.setPosition({ type: 'Physical', x: petX, y: petY });
+    await appWindow.setPosition(new PhysicalPosition(petX, petY));
   });
 
-  window.addEventListener('mouseup', () => {
+  const stopDragging = () => {
     if (!isDragging) return;
     isDragging = false;
     sprite.style.cursor = 'grab';
-  });
+  };
+  window.addEventListener('pointerup', stopDragging);
+  window.addEventListener('pointercancel', stopDragging);
 
   // Right click hides the pet
   sprite.addEventListener('contextmenu', async (e) => {
@@ -64,39 +72,28 @@ if (windowLabel === 'pet') {
     await invoke('toggle_pet_window', { show: false });
   });
 
-  // HTML5 Drag over transparent pet window
-  window.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    // Play alert or walk animation when file is dragged over
-    const alertAnim = CAT_PROFILE.animations.walk;
-    sprite.style.setProperty('--sprite-url', `url('${alertAnim.url}')`);
-    sprite.style.setProperty('--frame-count', alertAnim.frameCount.toString());
-    sprite.style.setProperty('--anim-duration', `${alertAnim.duration}s`);
-  });
+  // Native Tauri drag-drop — Browser File API doesn't expose paths on Windows
+  appWindow.onDragDropEvent(async ({ payload }) => {
+    const setAnimation = (name: keyof typeof CAT_PROFILE.animations) => {
+      const animation = CAT_PROFILE.animations[name];
+      sprite.style.setProperty('--sprite-url', `url('${animation.url}')`);
+      sprite.style.setProperty('--frame-count', animation.frameCount.toString());
+      sprite.style.setProperty('--anim-duration', `${animation.duration}s`);
+    };
 
-  window.addEventListener('dragleave', () => {
-    const idleAnim = CAT_PROFILE.animations.idle;
-    sprite.style.setProperty('--sprite-url', `url('${idleAnim.url}')`);
-    sprite.style.setProperty('--frame-count', idleAnim.frameCount.toString());
-    sprite.style.setProperty('--anim-duration', `${idleAnim.duration}s`);
-  });
-
-  window.addEventListener('drop', async (e: any) => {
-    e.preventDefault();
-    const idleAnim = CAT_PROFILE.animations.idle;
-    sprite.style.setProperty('--sprite-url', `url('${idleAnim.url}')`);
-    sprite.style.setProperty('--frame-count', idleAnim.frameCount.toString());
-    sprite.style.setProperty('--anim-duration', `${idleAnim.duration}s`);
-
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      if (file.path && file.path.endsWith('.penpot')) {
-        // Show main conversion dashboard
-        await invoke('show_main_window');
-        // Tell main window to run conversion on this file
-        await appWindow.emit('file-dropped-from-pet', file.path);
-      }
+    if (payload.type === 'enter' || payload.type === 'over') {
+      setAnimation('walk');
+      return;
     }
+
+    setAnimation('idle');
+    if (payload.type !== 'drop') return;
+
+    const filePath = payload.paths.find(isPenpotPath);
+    if (!filePath) return;
+
+    await invoke('show_main_window');
+    await appWindow.emitTo('main', 'file-dropped-from-pet', filePath);
   });
 
   // Screen Walking physics loop
@@ -108,28 +105,21 @@ if (windowLabel === 'pet') {
   
   // Fetch screen boundaries
   const initPosition = async () => {
-    const monitor = await appWindow.currentMonitor();
+    const monitor = await currentMonitor();
     if (monitor) {
       const w = monitor.size.width;
       const h = monitor.size.height;
-      // Taskbar ground position (bottom screen minus height of window, minus estimated taskbar offset)
       petY = h - 128 - 48;
       petX = Math.round(w / 2 - 64);
       targetX = petX;
-      await appWindow.setPosition({ type: 'Physical', x: petX, y: petY });
+      await appWindow.setPosition(new PhysicalPosition(petX, petY));
     }
   };
 
   initPosition();
 
-  // ponytail: WebView2 adds WS_EX_TRANSPARENT during transparent init.
-  // Wait 500ms then strip it — keeps WS_EX_LAYERED (transparency), drops click-through.
-  setTimeout(async () => {
-    await invoke('fix_pet_hittest');
-  }, 500);
-
   // Listen for window position changes (updates internal coordinate model on drag)
-  appWindow.onPositionChanged(({ payload: position }) => {
+  appWindow.onMoved(({ payload: position }) => {
     if (state !== 'walk') {
       petX = position.x;
       petY = position.y;
@@ -159,16 +149,14 @@ if (windowLabel === 'pet') {
       } else {
         petX += Math.sign(dx) * walkSpeed;
       }
-      await appWindow.setPosition({ type: 'Physical', x: petX, y: petY });
+      await appWindow.setPosition(new PhysicalPosition(petX, petY));
     } else if (state === 'idle') {
-      // 10% chance to start walking to a new random X spot on the screen
       if (Math.random() < 0.05) {
-        const monitor = await appWindow.currentMonitor();
+        const monitor = await currentMonitor();
         if (monitor) {
           const w = monitor.size.width;
           targetX = Math.round(Math.random() * (w - 128));
           setPetState('walk');
-          // Face direction
           if (targetX > petX) {
             sprite.style.transform = 'scaleX(1)';
           } else {
@@ -176,7 +164,6 @@ if (windowLabel === 'pet') {
           }
         }
       } else if (Math.random() < 0.02) {
-        // Play roll animation
         setPetState('roll');
         setTimeout(() => setPetState('idle'), 800);
       }
@@ -232,10 +219,6 @@ if (windowLabel === 'pet') {
   desktopPetToggle.addEventListener('change', async () => {
     const show = desktopPetToggle.checked;
     await invoke('toggle_pet_window', { show });
-    if (show) {
-      // Re-strip WS_EX_TRANSPARENT after re-show (WebView2 may re-add it)
-      setTimeout(() => invoke('fix_pet_hittest'), 400);
-    }
   });
 
   listen<boolean>('pet-toggle-changed', (event) => {
@@ -249,8 +232,6 @@ if (windowLabel === 'pet') {
   desktopPetToggle.checked = savedDesktopState;
   if (savedDesktopState) {
     invoke('toggle_pet_window', { show: true });
-    // Also fix hit-test on restored pet window
-    setTimeout(() => invoke('fix_pet_hittest'), 400);
   }
 
   // Restore tray settings state (default true)
@@ -323,34 +304,26 @@ if (windowLabel === 'pet') {
     }
   });
 
-  // Drag & Drop HTML5 Events
-  dragZone.addEventListener('dragover', (e: any) => {
-    e.preventDefault();
+  // Native Tauri drag-drop events (expose paths on Windows — HTML5 File API doesn't)
+  appWindow.onDragDropEvent(({ payload }) => {
     if (isConverting) return;
-    dragZone.classList.add('drag-over');
-    pet.reactToDragOver(e.clientX);
-  });
 
-  dragZone.addEventListener('dragleave', () => {
+    if (payload.type === 'enter' || payload.type === 'over') {
+      dragZone.classList.add('drag-over');
+      pet.reactToDragOver(payload.position.x);
+      return;
+    }
+
     dragZone.classList.remove('drag-over');
     pet.setBusy(false);
     pet.setState('idle');
-  });
+    if (payload.type !== 'drop') return;
 
-  dragZone.addEventListener('drop', (e: any) => {
-    e.preventDefault();
-    dragZone.classList.remove('drag-over');
-    if (isConverting) return;
-    
-    pet.setBusy(false);
-    
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      if (file.path && file.path.endsWith('.penpot')) {
-        setFile(file.path);
-      } else {
-        writeLog('Ошибка: Поддерживаются только файлы с расширением .penpot', 'error');
-      }
+    const filePath = payload.paths.find(isPenpotPath);
+    if (filePath) {
+      setFile(filePath);
+    } else {
+      writeLog('Ошибка: Поддерживаются только файлы с расширением .penpot', 'error');
     }
   });
 

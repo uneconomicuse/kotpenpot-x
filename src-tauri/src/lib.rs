@@ -4,19 +4,8 @@ use tauri::menu::{Menu, MenuItem};
 use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-
-// Win32 FFI for stripping WS_EX_TRANSPARENT from pet window
-// (WebView2 adds it when transparency is on, but it makes the window click-through)
-#[cfg(target_os = "windows")]
-mod win32_pet_fix {
-    // raw FFI declarations (user32.dll — always available)
-    extern "system" {
-        pub fn GetWindowLongW(hWnd: *mut std::ffi::c_void, nIndex: i32) -> i32;
-        pub fn SetWindowLongW(hWnd: *mut std::ffi::c_void, nIndex: i32, dwNewLong: i32) -> i32;
-    }
-    pub const GWL_EXSTYLE: i32 = -20;
-    pub const WS_EX_TRANSPARENT: i32 = 0x00000020;
-}
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 #[tauri::command]
 fn select_file() -> Option<String> {
@@ -27,20 +16,15 @@ fn select_file() -> Option<String> {
 }
 
 fn find_script_path(app: &tauri::AppHandle) -> std::path::PathBuf {
-    // 1. Try resolving via Tauri Resource directory (for packaged apps)
     if let Ok(resource_path) = app.path().resolve("penpot2pptx.py", tauri::path::BaseDirectory::Resource) {
         if resource_path.exists() {
             return resource_path;
         }
     }
-    
-    // 2. Try looking in parent directory (workspace root during dev, since cwd is src-tauri)
     let dev_path = std::path::PathBuf::from("../penpot2pptx.py");
     if dev_path.exists() {
         return dev_path;
     }
-
-    // 3. Fallback to current directory
     std::path::PathBuf::from("penpot2pptx.py")
 }
 
@@ -49,14 +33,12 @@ fn run_conversion(window: Window, file_path: String) -> Result<(), String> {
     let handle = window.app_handle().clone();
     let script_path = find_script_path(&handle);
     std::thread::spawn(move || {
-        // Run python penpot2pptx.py <file_path>
         let child = Command::new("python")
             .arg(script_path)
             .arg(&file_path)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn();
-
         match child {
             Ok(mut child) => {
                 if let Some(stdout) = child.stdout.take() {
@@ -95,11 +77,7 @@ fn run_conversion(window: Window, file_path: String) -> Result<(), String> {
 #[tauri::command]
 fn open_folder(path: String) -> Result<(), String> {
     let p = Path::new(&path);
-    let dir = if p.is_dir() {
-        p
-    } else {
-        p.parent().unwrap_or(Path::new("."))
-    };
+    let dir = if p.is_dir() { p } else { p.parent().unwrap_or(Path::new(".")) };
     open::that(dir).map_err(|e| e.to_string())
 }
 
@@ -122,6 +100,8 @@ fn toggle_pet_window(app: tauri::AppHandle, show: bool) {
     if let Some(pet_window) = app.get_webview_window("pet") {
         if show {
             let _ = pet_window.show();
+            // Start hit-test polling when pet becomes visible
+            start_pet_polling(app, pet_window);
         } else {
             let _ = pet_window.hide();
         }
@@ -129,34 +109,99 @@ fn toggle_pet_window(app: tauri::AppHandle, show: bool) {
     }
 }
 
-/// Strips WS_EX_TRANSPARENT from the pet window's extended styles.
-/// Called from JS with setTimeout after show() — gives WebView2 time
-/// to finish layered init. WS_EX_LAYERED stays intact (transparency works).
-#[tauri::command]
-fn fix_pet_hittest(app: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use raw_window_handle::HasWindowHandle;
-        if let Some(pet_window) = app.get_webview_window("pet") {
-            let handle = pet_window.window_handle()
-                .map_err(|e| e.to_string())?;
-            let raw = handle.as_ref();
-            if let raw_window_handle::RawWindowHandle::Win32(wh) = raw {
-                let hwnd_ptr = wh.hwnd.get() as *mut std::ffi::c_void;
-                unsafe {
-                    let ex = win32_pet_fix::GetWindowLongW(hwnd_ptr, win32_pet_fix::GWL_EXSTYLE);
+/// Spawns a thread that continuously checks if the cursor is over the pet window.
+/// When the cursor is inside → setIgnoreCursorEvents(false) — window catches mouse.
+/// When the cursor is outside → setIgnoreCursorEvents(true) — window is transparent to clicks.
+///
+/// This is the ONLY approach verified to work on Windows with Tauri v2 transparent
+/// windows (see tauri2-transparent-through, tauri-clickthrough-demo on GitHub).
+/// Win32 WS_EX_TRANSPARENT hacks don't work because WebView2 manages hit-test
+/// at its own level, independently of the HWND extended styles.
+fn start_pet_polling(app: tauri::AppHandle, pet_window: tauri::WebviewWindow) {
+    static POLLING_ACTIVE: AtomicBool = AtomicBool::new(false);
+    if POLLING_ACTIVE.swap(true, Ordering::SeqCst) {
+        return; // Already polling
+    }
 
-                    // Check if WS_EX_TRANSPARENT is actually set before modifying
-                    let new_ex = ex & !win32_pet_fix::WS_EX_TRANSPARENT;
-                    if new_ex != ex {
-                        win32_pet_fix::SetWindowLongW(hwnd_ptr, win32_pet_fix::GWL_EXSTYLE, new_ex);
+    std::thread::spawn(move || {
+        // Win32 FFI for cursor position and window rect polling
+        #[cfg(target_os = "windows")]
+        {
+            // We only need a minimal Win32 FFI for polling — no window style hacks
+            extern "system" {
+                fn GetCursorPos(lpPoint: *mut Point) -> i32;
+                fn GetWindowRect(hWnd: *mut std::ffi::c_void, lpRect: *mut Rect) -> i32;
+                fn ScreenToClient(hWnd: *mut std::ffi::c_void, lpPoint: *mut Point) -> i32;
+            }
+            #[repr(C)]
+            struct Point { x: i32, y: i32 }
+            #[repr(C)]
+            struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
+
+            // Resolve HWND once
+            let hwnd = {   
+                use raw_window_handle::HasWindowHandle;
+                pet_window.window_handle().ok().and_then(|h| {
+                    if let raw_window_handle::RawWindowHandle::Win32(wh) = h.as_ref() {
+                        Some(wh.hwnd.get() as *mut std::ffi::c_void)
+                    } else { None }
+                })
+            };
+
+            let Some(hwnd) = hwnd else { 
+                POLLING_ACTIVE.store(false, Ordering::SeqCst);
+                return;
+            };
+
+            let mut was_inside = false;
+
+            loop {
+                // Re-check if pet is still visible (polling stops on hide)
+                if !pet_window.is_visible().unwrap_or(false) {
+                    POLLING_ACTIVE.store(false, Ordering::SeqCst);
+                    break;
+                }
+
+                let mut cursor = Point { x: 0, y: 0 };
+                let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+
+                unsafe {
+                    if GetCursorPos(&mut cursor) == 0 { 
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        continue;
+                    }
+                    if GetWindowRect(hwnd, &mut rect) == 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        continue; 
                     }
                 }
-                return Ok(());
+
+                let inside = cursor.x >= rect.left 
+                    && cursor.x < rect.right 
+                    && cursor.y >= rect.top 
+                    && cursor.y < rect.bottom;
+
+                if inside != was_inside {
+                    was_inside = inside;
+                    // Tauri WebviewWindow methods must be called from the app thread.
+                    // We use `app.run_on_main_thread` to safely toggle from this polling thread.
+                    let app_clone = app.clone();
+                    let _ = app_clone.run_on_main_thread(move || {
+                        if let Some(pw) = app_clone.get_webview_window("pet") {
+                            let _ = pw.set_ignore_cursor_events(!inside);
+                        }
+                    });
+                }
+
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
         }
-    }
-    Ok(()) // non-Windows: no-op
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            POLLING_ACTIVE.store(false, Ordering::SeqCst);
+        }
+    });
 }
 
 #[tauri::command]
@@ -172,7 +217,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .setup(|app| {
-            // Build Tray Menu and Items
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let show_i = MenuItem::with_id(app, "show", "Открыть", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
@@ -183,9 +227,7 @@ pub fn run() {
                     .menu(&menu)
                     .on_menu_event(|app, event| {
                         match event.id.as_ref() {
-                            "quit" => {
-                                app.exit(0);
-                            }
+                            "quit" => app.exit(0),
                             "show" => {
                                 if let Some(window) = app.get_webview_window("main") {
                                     let _ = window.show();
@@ -216,8 +258,7 @@ pub fn run() {
             close_app,
             minimize_app,
             toggle_pet_window,
-            show_main_window,
-            fix_pet_hittest
+            show_main_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
