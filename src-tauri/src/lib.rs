@@ -129,6 +129,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .setup(|app| {
+            // Enable mouse events on the transparent pet window
+            // (transparent windows on Windows may get WS_EX_TRANSPARENT by default,
+            // causing ALL mouse events to pass through to the desktop below)
+            if let Some(pet_window) = app.get_webview_window("pet") {
+                let _ = pet_window.set_ignore_cursor_events(false);
+            }
+
             // Build Tray Menu and Items
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let show_i = MenuItem::with_id(app, "show", "Открыть", true, None::<&str>)?;
