@@ -23,37 +23,11 @@ if (windowLabel === 'pet') {
   sprite.style.setProperty('--frame-count', anim.frameCount.toString());
   sprite.style.setProperty('--anim-duration', `${anim.duration}s`);
 
-  // JS-based window dragging to avoid HTML5 Drag & Drop conflicts
-  let isDragging = false;
-  let startX = 0;
-  let startY = 0;
-
+  // Native Tauri v2 window dragging — lets the OS handle it, no physics conflict
   sprite.addEventListener('mousedown', (e: MouseEvent) => {
     if (e.button === 0) {
-      isDragging = true;
-      startX = e.screenX;
-      startY = e.screenY;
+      appWindow.startDragging();
     }
-  });
-
-  window.addEventListener('mousemove', async (e: MouseEvent) => {
-    if (isDragging) {
-      const dx = e.screenX - startX;
-      const dy = e.screenY - startY;
-      if (dx !== 0 || dy !== 0) {
-        startX = e.screenX;
-        startY = e.screenY;
-        const pos = await appWindow.position();
-        petX = pos.x + dx;
-        petY = pos.y + dy;
-        targetX = petX;
-        await appWindow.setPosition({ type: 'Physical', x: petX, y: petY });
-      }
-    }
-  });
-
-  window.addEventListener('mouseup', () => {
-    isDragging = false;
   });
 
   // Right click hides the pet
