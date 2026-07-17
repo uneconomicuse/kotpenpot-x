@@ -22,6 +22,9 @@ dist/
 # Source drafts and generated design alternatives
 design/
 
+# Optional local custom fonts — not used by the release build
+/fonts/
+
 # Python bytecode
 __pycache__/
 *.pyc

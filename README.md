@@ -1,98 +1,131 @@
-# Kotpenpot-X
+<div align="center">
+  <img src="./public/app-icon.png" width="148" alt="Kotpenpot-X — пиксельный кот" />
 
-Windows-приложение для локальной конвертации экспортов Penpot (`.penpot`) в PowerPoint (`.pptx`). Конвертер, интерфейс и питомец работают на компьютере пользователя: файлы никуда не загружаются.
+  <h1>Kotpenpot-X</h1>
 
-## Для пользователя
+  <p><strong>Penpot → PowerPoint. Локально, бережно к макету и с котом на рабочем столе.</strong></p>
 
-Скачайте `*-setup.exe` из раздела **Releases** и запустите установщик. Python, Node.js и Rust для установленной программы не нужны.
+  <p>
+    <a href="https://github.com/uneconomicuse/kotpenpot-x/releases">Скачать установщик</a>
+    ·
+    <a href="#как-пользоваться">Как пользоваться</a>
+    ·
+    <a href="#для-разработки">Собрать из исходников</a>
+  </p>
 
-В приложении можно выбрать `.penpot` файл или перетащить его в окно. Результат сохраняется рядом с исходным файлом.
+  <p>
+    <a href="https://github.com/uneconomicuse/kotpenpot-x/actions/workflows/build-windows.yml"><img src="https://github.com/uneconomicuse/kotpenpot-x/actions/workflows/build-windows.yml/badge.svg" alt="Статус Windows-сборки" /></a>
+    <img src="https://img.shields.io/badge/version-1.0.0-cba6f7?style=flat-square" alt="Версия 1.0.0" />
+    <img src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 и 11" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-a6e3a1?style=flat-square" alt="Лицензия MIT" /></a>
+  </p>
+</div>
 
-## Возможности
+<br />
 
-- Конвертация фреймов Penpot в слайды PowerPoint.
-- Сохранение текстов, цветов, изображений и базового позиционирования.
-- Использование системных шрифтов PowerPoint, когда нужного шрифта нет на компьютере.
-- Прогресс конвертации и журнал действий.
-- Питомец на панели и на рабочем столе.
-- Сворачивание в системный трей.
+> **Файлы остаются на вашем компьютере.** Kotpenpot-X открывает экспортированный `.penpot`, создаёт `.pptx` рядом с ним и не отправляет макет в облако.
 
-## Ограничения
+## Что умеет
 
-- Поддерживается Windows 10/11 x64.
-- SVG-шейпы и сложные трансформации могут быть упрощены при конвертации.
-- Если нужного шрифта нет в сборке, PowerPoint использует системную замену.
+| Локальная конвертация | Питомец-компаньон | Удобная сборка |
+| :--- | :--- | :--- |
+| Фреймы Penpot становятся слайдами PowerPoint. Сохраняются тексты, изображения, цвета и базовое позиционирование. | Пиксельный кот живёт в панели приложения или на рабочем столе, реагирует на работу и умеет сворачиваться в трей. | Готовый `setup.exe` собирается локально или через GitHub Actions, без Python у конечного пользователя. |
 
-## Сборка из исходников
+## Установить
 
-Нужны Node.js 20+, Rust stable с Windows MSVC Build Tools и Python 3.11+.
+1. Откройте [Releases](https://github.com/uneconomicuse/kotpenpot-x/releases) и скачайте `Kotpenpot-X_*_x64-setup.exe`.
+2. Запустите установщик Windows.
+3. Откройте Kotpenpot-X из меню «Пуск».
+
+Для установленной версии не нужны Python, Node.js или Rust.
+
+## Как пользоваться
+
+```text
+Penpot → Export → .penpot file
+                       ↓
+      перетащите файл в Kotpenpot-X
+                       ↓
+           получите .pptx рядом с .penpot
+```
+
+1. В Penpot экспортируйте макет как `.penpot`.
+2. Перетащите файл на окно приложения, на питомца или выберите его через диалог.
+3. Дождитесь прогресса и откройте созданную презентацию.
+
+### Что стоит знать
+
+- Поддерживаются Windows 10/11 x64.
+- Сложные SVG-шейпы и трансформации могут быть упрощены.
+- Если в Windows нет нужного шрифта, PowerPoint подставит системный аналог.
+
+## Для разработки
+
+<details>
+<summary><strong>Развернуть инструкции по локальной сборке</strong></summary>
+
+<br />
+
+Нужны Node.js 20+, Python 3.11+ и Rust stable с Windows MSVC Build Tools.
 
 ```powershell
-# Зависимости интерфейса
 npm install
 
-# Изолированное окружение для сборки встроенного Python-конвертера
 python -m venv .build-env
 .\.build-env\Scripts\python -m pip install -r requirements-build.txt
 
-# Проверка фронтенда
+# Режим разработки
+npm run app:dev
+
+# Только фронтенд
 npm run build
 
-# Сборка NSIS-установщика
+# NSIS-установщик
 npm run app:build
 ```
 
-Готовый установщик появится в `src-tauri/target/release/bundle/nsis/`.
+Установщик появится в `src-tauri/target/release/bundle/nsis/`.
 
-### Сборка без накопления `target/`
+</details>
 
-Для обычной отладки очистить Rust-артефакты можно отдельно:
+<details>
+<summary><strong>Собрать и сразу очистить тяжёлый target</strong></summary>
 
-```powershell
-npm run clean
-```
-
-Для release-сборки используйте следующую команду. Она копирует установщик в игнорируемую Git-папку `artifacts/`, записывает SHA-256 и только затем удаляет `src-tauri/target/`:
+<br />
 
 ```powershell
 npm run app:build:clean
 ```
 
-## GitHub Actions
+Команда сохраняет установщик и `SHA256SUMS.txt` в игнорируемой папке `artifacts/`, после чего удаляет `src-tauri/target/`. Для отдельной очистки используйте `npm run clean`.
 
-Workflow [build-windows.yml](.github/workflows/build-windows.yml) собирает Windows-установщик без вашего компьютера.
+</details>
 
-1. Создайте репозиторий на GitHub и отправьте в него исходники. Для полностью бесплатной сборки используйте публичный репозиторий.
-2. В GitHub откройте **Actions** → **Build Windows installer** → **Run workflow** и нажмите **Run workflow** для первой ручной проверки.
-3. После завершения откройте запуск workflow и скачайте `Kotpenpot-X-setup` в блоке **Artifacts**. Артефакт хранится 3 дня.
-4. Каждый push в ветку `master` или `main` создаёт новый установщик-артефакт автоматически.
-5. Для постоянной публикации установщика создайте и отправьте тег версии — workflow создаст GitHub Release и прикрепит к нему `.exe` и файл SHA-256:
+## CI и релизы
+
+[GitHub Actions](.github/workflows/build-windows.yml) собирает установщик при каждом push в `master` или `main` и хранит его как artifact 3 дня.
+
+Чтобы опубликовать постоянный релиз с `.exe` и контрольной суммой, отправьте тег версии:
 
 ```powershell
 git tag v1.0.0
 git push origin v1.0.0
 ```
 
-В настройках репозитория Actions должны быть разрешены. Для создания Release workflow использует встроенный `GITHUB_TOKEN`; вручную создавать секрет не нужно.
+## На горизонте
 
-## Структура
+- [Передать в Kotpenpot-X из Проводника Windows 11](docs/backlog/2026-07-17-windows-11-send-to-kotpenpot-x.md)
+- Больше возможностей конвертации макетов Penpot.
+
+## Проект внутри
 
 ```text
 kotpenpot-x/
-├── penpot2pptx.py       # локальный конвертер
-├── src/                 # интерфейс Vite/TypeScript
-├── public/              # иконка и готовые спрайты питомца
-├── src-tauri/           # Tauri/Rust и конфигурация установщика
-├── scripts/             # сборка Python sidecar
-└── requirements-build.txt
+├── penpot2pptx.py       # конвертер .penpot → .pptx
+├── src/                 # интерфейс Vite + TypeScript
+├── public/              # иконка и спрайты питомца
+├── src-tauri/           # Tauri/Rust и NSIS-конфигурация
+└── scripts/             # сборка Python sidecar и cleanup release-артефактов
 ```
 
-## Разработка
-
-```powershell
-npm run app:dev
-```
-
-## Лицензия
-
-[MIT](LICENSE).
+Полный список изменений — в [CHANGELOG.md](CHANGELOG.md). Лицензия проекта — [MIT](LICENSE).
