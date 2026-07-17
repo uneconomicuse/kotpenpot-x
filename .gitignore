@@ -22,9 +22,6 @@ dist/
 # Source drafts and generated design alternatives
 design/
 
-# Font files — user manages these manually
-fonts/
-
 # Python bytecode
 __pycache__/
 *.pyc
