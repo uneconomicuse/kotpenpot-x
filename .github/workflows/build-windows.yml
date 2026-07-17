@@ -5,6 +5,11 @@ on:
     branches: [master, main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Необязательный тег существующего или нового GitHub Release, например v1.0.0"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -62,7 +67,7 @@ jobs:
           retention-days: 3
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     needs: build
     runs-on: windows-latest
     permissions:
@@ -75,12 +80,19 @@ jobs:
           name: Kotpenpot-X-setup
           path: artifacts
 
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --title "Kotpenpot-X $env:GITHUB_REF_NAME" --generate-notes
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "Укажите version-тег формата v1.0.0"
+          }
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title "Kotpenpot-X $env:RELEASE_TAG" --generate-notes
+          }
           Get-ChildItem artifacts -File | ForEach-Object {
-            gh release upload $env:GITHUB_REF_NAME $_.FullName --repo $env:GITHUB_REPOSITORY --clobber
+            gh release upload $env:RELEASE_TAG $_.FullName --repo $env:GITHUB_REPOSITORY --clobber
           }

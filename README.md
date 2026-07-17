@@ -112,6 +112,8 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
+Если Release уже создан, откройте **Actions** → **Build Windows installer** → **Run workflow**, укажите `release_tag` (например, `v1.0.0`) и запустите workflow. Он пересоберёт установщик и прикрепит его к существующему релизу.
+
 ## На горизонте
 
 - [Передать в Kotpenpot-X из Проводника Windows 11](docs/backlog/2026-07-17-windows-11-send-to-kotpenpot-x.md)
