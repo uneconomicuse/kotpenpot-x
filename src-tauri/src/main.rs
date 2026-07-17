@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-  penpot_pptx_lib::run();
+  kotpenpot_x_lib::run();
 }

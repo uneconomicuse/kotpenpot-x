@@ -1,17 +1,16 @@
 [package]
-name = "penpot-pptx"
-version = "0.1.0"
-description = "Penpot to PPTX desktop converter"
+name = "kotpenpot-x"
+version = "1.0.0"
+description = "Kotpenpot-X desktop converter for Penpot to PPTX"
 authors = ["Roman"]
 license = "MIT"
-repository = ""
 edition = "2021"
 rust-version = "1.77.2"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "penpot_pptx_lib"
+name = "kotpenpot_x_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -23,5 +22,6 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.11.3", features = ["tray-icon", "image-png"] }
 tauri-plugin-log = "2"
+tauri-plugin-shell = "2"
 rfd = "0.14"
 open = "5"

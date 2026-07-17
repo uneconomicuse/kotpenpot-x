@@ -1,8 +1,0 @@
-{
-  "name": "Penpot → PPTX",
-  "description": "Export selected frames to PowerPoint (PPTX) with fonts and styles preserved",
-  "version": 2,
-  "code": "plugin.js",
-  "icon": "icon.png",
-  "permissions": ["content:read", "content:write", "library:read", "allow:downloads"]
-}

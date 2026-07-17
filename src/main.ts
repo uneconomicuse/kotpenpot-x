@@ -1,16 +1,11 @@
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { PhysicalPosition } from '@tauri-apps/api/dpi';
-import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { PetManager, CAT_PROFILE } from './pet';
 
 const appWindow = getCurrentWindow();
 const windowLabel = appWindow.label;
-
-function isPenpotPath(filePath: string): boolean {
-  return filePath.toLowerCase().endsWith('.penpot');
-}
 
 if (windowLabel === 'pet') {
   // ─────────────────────────────────────────────────────────────────────────
@@ -28,147 +23,156 @@ if (windowLabel === 'pet') {
   sprite.style.setProperty('--frame-count', anim.frameCount.toString());
   sprite.style.setProperty('--anim-duration', `${anim.duration}s`);
 
-  // Window dragging: manual tracking (startDragging unreliable on transparent windows)
-  // Physics loop is guarded by isDragging flag below
-  let isDragging = false;
-  let dragStartX = 0;
-  let dragStartY = 0;
-  let dragWindowX = 0;
-  let dragWindowY = 0;
+  const PET_WINDOW_SIZE = 128;
+  const WALK_SPEED = 3;
+  let petX = 100;
+  let petY = 100;
+  let targetX = petX;
+  let isDesktopWalking = localStorage.getItem('desktop-pet-walk-enabled') === 'true';
+  let state: keyof typeof CAT_PROFILE.animations = 'idle';
+  let lastUserMoveAt = 0;
+  let isApplyingPosition = false;
+  let expectedProgrammaticPosition: { x: number; y: number } | null = null;
+  let nextActionAt = Date.now() + 3000;
 
-  sprite.addEventListener('pointerdown', async (e: PointerEvent) => {
-    if (e.button !== 0 || isDragging) return;
-    sprite.setPointerCapture(e.pointerId);
-    isDragging = true;
-    dragStartX = e.screenX;
-    dragStartY = e.screenY;
-    const pos = await appWindow.outerPosition();
-    dragWindowX = pos.x;
-    dragWindowY = pos.y;
-    sprite.style.cursor = 'grabbing';
-  });
-
-  window.addEventListener('pointermove', async (e: PointerEvent) => {
-    if (!isDragging) return;
-    const dx = e.screenX - dragStartX;
-    const dy = e.screenY - dragStartY;
-    petX = dragWindowX + dx;
-    petY = dragWindowY + dy;
-    targetX = petX;
-    await appWindow.setPosition(new PhysicalPosition(petX, petY));
-  });
-
-  const stopDragging = () => {
-    if (!isDragging) return;
-    isDragging = false;
-    sprite.style.cursor = 'grab';
+  type PetBounds = {
+    min_x: number;
+    max_x: number;
+    min_y: number;
+    max_y: number;
   };
-  window.addEventListener('pointerup', stopDragging);
-  window.addEventListener('pointercancel', stopDragging);
+
+  type PetPosition = { x: number; y: number };
+
+  const setPetState = (newState: keyof typeof CAT_PROFILE.animations) => {
+    state = newState;
+    const animation = CAT_PROFILE.animations[newState];
+    sprite.style.setProperty('--sprite-url', `url('${animation.url}')`);
+    sprite.style.setProperty('--frame-count', animation.frameCount.toString());
+    sprite.style.setProperty('--anim-duration', `${animation.duration}s`);
+  };
+
+  const getPetBounds = () => invoke<PetBounds>('get_pet_bounds');
+
+  const clampPosition = async (x: number, y: number) => {
+    const bounds = await getPetBounds();
+    return {
+      x: Math.min(Math.max(x, bounds.min_x), bounds.max_x),
+      y: Math.min(Math.max(y, bounds.min_y), bounds.max_y),
+    };
+  };
+
+  const movePet = async (x: number, y: number) => {
+    const position = await clampPosition(x, y);
+    isApplyingPosition = true;
+    expectedProgrammaticPosition = position;
+    try {
+      const actualPosition = await invoke<PetPosition>('move_pet', {
+        x: Math.round(position.x),
+        y: Math.round(position.y),
+      });
+      petX = actualPosition.x;
+      petY = actualPosition.y;
+      expectedProgrammaticPosition = actualPosition;
+    } finally {
+      isApplyingPosition = false;
+    }
+  };
+
+  const pauseDesktopWalk = () => {
+    lastUserMoveAt = Date.now();
+    targetX = petX;
+    if (state === 'walk') setPetState('idle');
+  };
 
   // Right click hides the pet
   sprite.addEventListener('contextmenu', async (e) => {
     e.preventDefault();
-    await invoke('toggle_pet_window', { show: false });
+    try {
+      await invoke('toggle_pet_window', { show: false });
+    } catch (error) {
+      console.error('Не удалось скрыть пета:', error);
+    }
   });
 
-  // Native Tauri drag-drop — Browser File API doesn't expose paths on Windows
-  appWindow.onDragDropEvent(async ({ payload }) => {
-    const setAnimation = (name: keyof typeof CAT_PROFILE.animations) => {
-      const animation = CAT_PROFILE.animations[name];
-      sprite.style.setProperty('--sprite-url', `url('${animation.url}')`);
-      sprite.style.setProperty('--frame-count', animation.frameCount.toString());
-      sprite.style.setProperty('--anim-duration', `${animation.duration}s`);
-    };
+  sprite.addEventListener('dblclick', async (e) => {
+    e.preventDefault();
+    pauseDesktopWalk();
+    try {
+      await invoke('select_pet_file');
+    } catch (error) {
+      console.error('Не удалось выбрать файл через пета:', error);
+    }
+  });
 
-    if (payload.type === 'enter' || payload.type === 'over') {
-      setAnimation('walk');
+  listen<boolean>('pet-walking-changed', (event) => {
+    isDesktopWalking = event.payload;
+    if (!isDesktopWalking) {
+      pauseDesktopWalk();
+      nextActionAt = Date.now() + 2000;
+    }
+  });
+
+  // Start on the bottom edge of the monitor work area, above the taskbar.
+  const initPosition = async () => {
+    const bounds = await getPetBounds();
+    targetX = Math.round((bounds.min_x + bounds.max_x) / 2);
+    await movePet(targetX, bounds.max_y);
+  };
+
+  void initPosition();
+
+  // Native manual movement always wins over the autonomous walk.
+  appWindow.onMoved(async ({ payload: position }) => {
+    if (isApplyingPosition) return;
+    if (
+      expectedProgrammaticPosition?.x === position.x &&
+      expectedProgrammaticPosition.y === position.y
+    ) {
+      expectedProgrammaticPosition = null;
+      return;
+    }
+    const clamped = await clampPosition(position.x, position.y);
+    petX = clamped.x;
+    petY = clamped.y;
+    targetX = petX;
+    lastUserMoveAt = Date.now();
+    if (state === 'walk') setPetState('idle');
+    if (clamped.x !== position.x || clamped.y !== position.y) {
+      await movePet(clamped.x, clamped.y);
+    }
+  });
+
+  setInterval(async () => {
+    if (!isDesktopWalking || Date.now() - lastUserMoveAt < 900) return;
+
+    if (state === 'walk') {
+      const dx = targetX - petX;
+      if (Math.abs(dx) <= WALK_SPEED) {
+        await movePet(targetX, petY);
+        setPetState('idle');
+        nextActionAt = Date.now() + 3500 + Math.random() * 4500;
+      } else {
+        await movePet(petX + Math.sign(dx) * WALK_SPEED, petY);
+      }
       return;
     }
 
-    setAnimation('idle');
-    if (payload.type !== 'drop') return;
-
-    const filePath = payload.paths.find(isPenpotPath);
-    if (!filePath) return;
-
-    await invoke('show_main_window');
-    await appWindow.emitTo('main', 'file-dropped-from-pet', filePath);
-  });
-
-  // Screen Walking physics loop
-  let petX = 100;
-  let petY = 100;
-  let targetX = petX;
-  let walkSpeed = 3;
-  let state = 'idle';
-  
-  // Fetch screen boundaries
-  const initPosition = async () => {
-    const monitor = await currentMonitor();
-    if (monitor) {
-      const w = monitor.size.width;
-      const h = monitor.size.height;
-      petY = h - 128 - 48;
-      petX = Math.round(w / 2 - 64);
-      targetX = petX;
-      await appWindow.setPosition(new PhysicalPosition(petX, petY));
+    if (state !== 'idle' || Date.now() < nextActionAt) return;
+    if (Math.random() < 0.2) {
+      setPetState('roll');
+      setTimeout(() => {
+        if (state === 'roll') setPetState('idle');
+      }, 800);
+      nextActionAt = Date.now() + 2500 + Math.random() * 3000;
+      return;
     }
-  };
 
-  initPosition();
-
-  // Listen for window position changes (updates internal coordinate model on drag)
-  appWindow.onMoved(({ payload: position }) => {
-    if (state !== 'walk') {
-      petX = position.x;
-      petY = position.y;
-      targetX = petX;
-    }
-  });
-
-  // Simple state machine for walking on the screen
-  const setPetState = (newState: string) => {
-    state = newState;
-    const anim = (CAT_PROFILE.animations as any)[newState];
-    if (anim) {
-      sprite.style.setProperty('--sprite-url', `url('${anim.url}')`);
-      sprite.style.setProperty('--frame-count', anim.frameCount.toString());
-      sprite.style.setProperty('--anim-duration', `${anim.duration}s`);
-    }
-  };
-
-  // Physics interval — frozen during manual drag
-  setInterval(async () => {
-    if (isDragging) return;
-    if (state === 'walk') {
-      const dx = targetX - petX;
-      if (Math.abs(dx) <= walkSpeed) {
-        petX = targetX;
-        setPetState('idle');
-      } else {
-        petX += Math.sign(dx) * walkSpeed;
-      }
-      await appWindow.setPosition(new PhysicalPosition(petX, petY));
-    } else if (state === 'idle') {
-      if (Math.random() < 0.05) {
-        const monitor = await currentMonitor();
-        if (monitor) {
-          const w = monitor.size.width;
-          targetX = Math.round(Math.random() * (w - 128));
-          setPetState('walk');
-          if (targetX > petX) {
-            sprite.style.transform = 'scaleX(1)';
-          } else {
-            sprite.style.transform = 'scaleX(-1)';
-          }
-        }
-      } else if (Math.random() < 0.02) {
-        setPetState('roll');
-        setTimeout(() => setPetState('idle'), 800);
-      }
-    }
-  }, 100);
+    const bounds = await getPetBounds();
+    targetX = Math.round(bounds.min_x + Math.random() * (bounds.max_x - bounds.min_x));
+    setPetState('walk');
+    sprite.style.transform = targetX >= petX ? 'scaleX(1)' : 'scaleX(-1)';
+  }, 80);
 
 } else {
   // ─────────────────────────────────────────────────────────────────────────
@@ -184,14 +188,14 @@ if (windowLabel === 'pet') {
   const logConsole = document.getElementById('log-console')!;
   const statusLabel = document.getElementById('status-label')!;
   const mascotSprite = document.getElementById('pet-sprite')!;
-  const mascotTrack = document.getElementById('mascot-track')!;
+  const appPetLayer = document.getElementById('app-pet-layer')!;
   const progressFill = document.getElementById('mascot-prog-fill')!;
   const successOverlay = document.getElementById('success-overlay')!;
   const settingsDrawer = document.getElementById('settings-drawer')!;
   const openSettingsBtn = document.getElementById('open-settings-btn')!;
   const closeSettingsBtn = document.getElementById('close-settings-btn')!;
-  const petToggle = document.getElementById('pet-toggle') as HTMLInputElement;
   const desktopPetToggle = document.getElementById('desktop-pet-toggle') as HTMLInputElement;
+  const desktopWalkToggle = document.getElementById('desktop-walk-toggle') as HTMLInputElement;
   const trayToggle = document.getElementById('tray-toggle') as HTMLInputElement;
 
   // Titlebar buttons
@@ -207,38 +211,73 @@ if (windowLabel === 'pet') {
   let isConverting = false;
 
   // Initialize Panel Pet Manager
-  const pet = new PetManager(mascotSprite, mascotTrack, CAT_PROFILE);
+  const pet = new PetManager(mascotSprite, appPetLayer, CAT_PROFILE);
 
-  // Sync toggle switch state with manager
-  petToggle.checked = pet.isPetEnabled();
-  petToggle.addEventListener('change', () => {
-    pet.toggle(petToggle.checked);
-  });
+  const applyPetLocation = (isOnDesktop: boolean) => {
+    pet.setSuspended(isOnDesktop);
+    desktopWalkToggle.disabled = !isOnDesktop;
+  };
 
   // Sync desktop pet switch state with Rust events
   desktopPetToggle.addEventListener('change', async () => {
     const show = desktopPetToggle.checked;
-    await invoke('toggle_pet_window', { show });
+    desktopPetToggle.disabled = true;
+    try {
+      await invoke('toggle_pet_window', { show });
+    } catch (error) {
+      desktopPetToggle.checked = !show;
+      reportActionError(show ? 'Не удалось показать пета' : 'Не удалось скрыть пета', error);
+    } finally {
+      desktopPetToggle.disabled = false;
+    }
   });
 
   listen<boolean>('pet-toggle-changed', (event) => {
     const show = event.payload;
     desktopPetToggle.checked = show;
     localStorage.setItem('desktop-pet-enabled', show ? 'true' : 'false');
+    applyPetLocation(show);
   });
 
   // On startup, restore desktop pet state
   const savedDesktopState = localStorage.getItem('desktop-pet-enabled') === 'true';
   desktopPetToggle.checked = savedDesktopState;
-  if (savedDesktopState) {
-    invoke('toggle_pet_window', { show: true });
-  }
+  applyPetLocation(savedDesktopState);
+  void invoke('toggle_pet_window', { show: savedDesktopState }).catch((error) => {
+    reportActionError('Не удалось восстановить состояние пета', error);
+  });
+
+  const savedWalkState = localStorage.getItem('desktop-pet-walk-enabled') === 'true';
+  desktopWalkToggle.checked = savedWalkState;
+  void invoke('set_pet_walking', { enabled: savedWalkState }).catch((error) => {
+    reportActionError('Не удалось восстановить режим прогулки', error);
+  });
+  desktopWalkToggle.addEventListener('change', async () => {
+    const enabled = desktopWalkToggle.checked;
+    try {
+      await invoke('set_pet_walking', { enabled });
+      localStorage.setItem('desktop-pet-walk-enabled', enabled ? 'true' : 'false');
+    } catch (error) {
+      desktopWalkToggle.checked = !enabled;
+      reportActionError('Не удалось изменить режим прогулки', error);
+    }
+  });
 
   // Restore tray settings state (default true)
   const savedTrayState = localStorage.getItem('tray-enabled') !== 'false';
   trayToggle.checked = savedTrayState;
-  trayToggle.addEventListener('change', () => {
-    localStorage.setItem('tray-enabled', trayToggle.checked ? 'true' : 'false');
+  void invoke('set_minimize_to_tray', { enabled: savedTrayState }).catch((error) => {
+    reportActionError('Не удалось восстановить настройку трея', error);
+  });
+  trayToggle.addEventListener('change', async () => {
+    const enabled = trayToggle.checked;
+    try {
+      await invoke('set_minimize_to_tray', { enabled });
+      localStorage.setItem('tray-enabled', enabled ? 'true' : 'false');
+    } catch (error) {
+      trayToggle.checked = !enabled;
+      reportActionError('Не удалось изменить настройку трея', error);
+    }
   });
 
   // Logs writer
@@ -250,16 +289,17 @@ if (windowLabel === 'pet') {
     logConsole.scrollTop = logConsole.scrollHeight;
   }
 
+  function reportActionError(action: string, error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    writeLog(`${action}: ${message}`, 'error');
+    statusLabel.textContent = action;
+  }
+
   // Progress updater
   function updateProgress(percent: number, message: string) {
     progressFill.style.width = `${percent}%`;
     statusLabel.textContent = message;
     
-    if (percent > 0 && percent < 100) {
-      pet.syncWithProgress(percent, 'dash');
-    } else if (percent === 100) {
-      pet.syncWithProgress(100, 'sleep');
-    }
   }
 
   // ── File Selection & Drag & Drop ──
@@ -304,27 +344,8 @@ if (windowLabel === 'pet') {
     }
   });
 
-  // Native Tauri drag-drop events (expose paths on Windows — HTML5 File API doesn't)
-  appWindow.onDragDropEvent(({ payload }) => {
-    if (isConverting) return;
-
-    if (payload.type === 'enter' || payload.type === 'over') {
-      dragZone.classList.add('drag-over');
-      pet.reactToDragOver(payload.position.x);
-      return;
-    }
-
-    dragZone.classList.remove('drag-over');
-    pet.setBusy(false);
-    pet.setState('idle');
-    if (payload.type !== 'drop') return;
-
-    const filePath = payload.paths.find(isPenpotPath);
-    if (filePath) {
-      setFile(filePath);
-    } else {
-      writeLog('Ошибка: Поддерживаются только файлы с расширением .penpot', 'error');
-    }
+  appWindow.listen<string>('file-dropped-in-main', (event) => {
+    if (!isConverting) setFile(event.payload);
   });
 
   removeFileBtn.addEventListener('click', () => {
@@ -344,7 +365,8 @@ if (windowLabel === 'pet') {
     writeLog('Начало конвертации...', 'info');
     
     progressFill.style.width = '0%';
-    pet.syncWithProgress(0, 'dash');
+    pet.setBusy(true);
+    pet.setState('dash');
     
     try {
       await invoke('run_conversion', { filePath: selectedFilePath });
@@ -353,14 +375,15 @@ if (windowLabel === 'pet') {
       isConverting = false;
       exportBtn.disabled = false;
       removeFileBtn.style.display = 'block';
+      pet.setBusy(false);
       pet.setState('hurt');
     }
   }
 
   exportBtn.addEventListener('click', startConversion);
 
-  // Sync events from the Desktop pet dropping files
-  listen<string>('file-dropped-from-pet', (event) => {
+  // The pet targets this exact window to avoid broadcasting drops to every view.
+  appWindow.listen<string>('file-dropped-from-pet', (event) => {
     const filePath = event.payload;
     setFile(filePath);
     startConversion();
@@ -403,6 +426,7 @@ if (windowLabel === 'pet') {
     isConverting = false;
     exportBtn.disabled = false;
     removeFileBtn.style.display = 'block';
+    pet.setBusy(false);
     
     if (success) {
       updateProgress(100, 'Конвертация завершена успешно!');
@@ -445,12 +469,19 @@ if (windowLabel === 'pet') {
   });
 
   // Titlebar actions
-  titlebarClose.addEventListener('click', () => {
-    const minimizeToTray = localStorage.getItem('tray-enabled') !== 'false';
-    invoke('close_app', { minimizeToTray });
+  titlebarClose.addEventListener('click', async () => {
+    try {
+      await invoke('close_app', { minimizeToTray: trayToggle.checked });
+    } catch (error) {
+      reportActionError('Не удалось закрыть приложение', error);
+    }
   });
 
-  titlebarMinimize.addEventListener('click', () => {
-    invoke('minimize_app');
+  titlebarMinimize.addEventListener('click', async () => {
+    try {
+      await invoke('minimize_app');
+    } catch (error) {
+      reportActionError('Не удалось свернуть окно', error);
+    }
   });
 }

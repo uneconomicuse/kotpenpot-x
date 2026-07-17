@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Penpot to PPTX</title>
+  <link rel="icon" type="image/png" href="/app-icon.png" />
+  <title>Kotpenpot-X</title>
 </head>
 <body>
 
@@ -11,7 +12,7 @@
   <div class="titlebar">
     <div class="titlebar-title">
       <div class="titlebar-dot"></div>
-      <span>Penpot to PPTX</span>
+      <span>Kotpenpot-X</span>
     </div>
     <div class="titlebar-controls">
       <button class="titlebar-btn" id="titlebar-minimize">―</button>
@@ -28,17 +29,12 @@
       </div>
     </header>
 
-    <!-- Mascot Panel (Double-Bezel) -->
-    <div class="card-shell">
-      <div class="card-core">
-        <div class="mascot-track" id="mascot-track">
-          <!-- Data-driven sprite element -->
-          <div id="pet-sprite" class="mascot-cat"></div>
-        </div>
-        <div class="mascot-prog">
-          <div class="mascot-prog-fill" id="mascot-prog-fill"></div>
-        </div>
-      </div>
+    <div class="app-pet-layer" id="app-pet-layer" aria-hidden="true">
+      <div id="pet-sprite" class="mascot-cat"></div>
+    </div>
+
+    <div class="conversion-progress" aria-label="Прогресс конвертации">
+      <div class="mascot-prog-fill" id="mascot-prog-fill"></div>
     </div>
 
     <!-- Drag & Drop Zone -->
@@ -87,22 +83,22 @@
       <div class="settings-group">
         <div class="setting-row">
           <div>
-            <div class="setting-label">Питомец в панели</div>
-            <div class="setting-desc">Показывать питомца в панели приложения</div>
+            <div class="setting-label">На рабочий стол</div>
+            <div class="setting-desc">Выпустить питомца бегать по экрану</div>
           </div>
           <label class="switch">
-            <input type="checkbox" id="pet-toggle" checked />
+            <input type="checkbox" id="desktop-pet-toggle" />
             <span class="slider"></span>
           </label>
         </div>
 
         <div class="setting-row">
           <div>
-            <div class="setting-label">На рабочий стол</div>
-            <div class="setting-desc">Выпустить питомца бегать по экрану</div>
+            <div class="setting-label">Разрешить гулять</div>
+            <div class="setting-desc">Самостоятельно гулять по рабочему столу</div>
           </div>
           <label class="switch">
-            <input type="checkbox" id="desktop-pet-toggle" />
+            <input type="checkbox" id="desktop-walk-toggle" disabled />
             <span class="slider"></span>
           </label>
         </div>
@@ -135,7 +131,7 @@
 
   <!-- Desktop Pet Window Content (Only visible in pet window mode) -->
   <div id="desktop-pet-container" style="display: none; width: 100vw; height: 100vh; position: relative;">
-    <div id="desktop-pet-sprite" class="mascot-cat" style="position: absolute; top: 32px; left: 32px; cursor: grab;"></div>
+    <div id="desktop-pet-sprite" class="mascot-cat" data-tauri-drag-region style="position: absolute; top: 32px; left: 32px; cursor: grab;"></div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

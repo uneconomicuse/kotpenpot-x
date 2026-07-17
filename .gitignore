@@ -2,11 +2,25 @@
 node_modules/
 dist/
 
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
 # Penpot files (large binary archives)
 *.penpot
 
 # Hermes plans
 .hermes/
+.agents/
+.codex/
+
+# Source drafts and generated design alternatives
+design/
 
 # Font files — user manages these manually
 fonts/
@@ -19,6 +33,7 @@ __pycache__/
 # Virtual environment
 venv/
 .venv/
+.build-env/
 
 # IDE
 .vscode/
@@ -33,3 +48,17 @@ sprite/
 
 # Output
 *.pptx
+/artifacts/
+
+# PyInstaller build artifacts. The Tauri sidecar is generated before packaging.
+/src-tauri/binaries/
+/src-tauri/.sidecar-build/
+
+# Generated icons for platforms that this Windows-only project does not ship
+/src-tauri/icons/android/
+/src-tauri/icons/ios/
+/src-tauri/icons/64x64.png
+/src-tauri/icons/Square*.png
+/src-tauri/icons/StoreLogo.png
+/src-tauri/icons/icon.icns
+/src-tauri/icons/icon.png
